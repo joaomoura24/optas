@@ -4,18 +4,11 @@ import sys
 import math
 import pathlib
 
-# PyBullet
-import pybullet_api
-
 # OpTaS
 import optas
 from optas.spatialmath import *
 
 from scipy.spatial.transform import Rotation as Rot
-
-
-def yaw2quat(angle):
-    return optas.DM(Rot.from_euler("z", angle).as_quat())
 
 
 def rot2(angle):
@@ -289,6 +282,7 @@ class IK:
         self.solver = optas.CasADiSolver(optimization).setup("ipopt")
 
         # Setup variables required later
+        self.kuka = kuka
         self.kuka_name = kuka_name
 
     def compute_target_velocity(self, qc, pg):
@@ -298,46 +292,20 @@ class IK:
 
 
 def main(gui=True):
-    # Setup PyBullet
     qc = -optas.np.deg2rad([0, 30, 0, -90, 0, 60, 0])
     q = qc.copy()
     eff_ball_radius = 0.015
     hz = 50
     dt = 1.0 / float(hz)
-    pb = pybullet_api.PyBullet(
-        dt,
-        camera_distance=0.5,
-        camera_target_position=[0.3, 0.2, 0.0],
-        camera_yaw=135,
-        gui=gui,
-    )
-    kuka = pybullet_api.KukaLWR()
-    kuka.reset(qc)
     GxS0 = 0.4
     GyS0 = 0.065
     GthetaS0 = 0.0
-    box_base_position = [GxS0, GyS0, 0.06]
     Lx = 0.2
     Ly = 0.1
-    box_half_extents = [0.5 * Lx, 0.5 * Ly, 0.06]
-    box = pybullet_api.DynamicBox(
-        base_position=box_base_position,
-        half_extents=box_half_extents,
-    )
+    box_height = 0.12
     GxST = 0.45
     GyST = 0.3
     GthetaST = 0.1 * optas.np.pi
-    pybullet_api.VisualBox(
-        base_position=[GxST, GyST, 0.06],
-        base_orientation=yaw2quat(GthetaST).toarray().flatten(),
-        half_extents=box_half_extents,
-        rgba_color=[1.0, 0.0, 0.0, 0.5],
-    )
-    plan_box = pybullet_api.VisualBox(
-        base_position=[GxS0, GyS0, 0.06],
-        half_extents=box_half_extents,
-        rgba_color=[0.0, 0.0, 1.0, 0.5],
-    )
 
     # Setup TO MPCC planner
     to_mpcc_planner = TOMPCCPlanner(0.1, Lx, Ly)
@@ -346,38 +314,27 @@ def main(gui=True):
     thresh_angle = optas.np.deg2rad(30.0)
     ik = IK(dt, thresh_angle)
 
-    # Start pybullet
-    pb.start()
-    start_time = pybullet_api.time.time()
-
     # Move robot to start position
     Tmax_start = 6.0
     pginit = optas.np.array([0.4, 0.0, 0.06])
-    while True:
-        t = pybullet_api.time.time() - start_time
-        if t > Tmax_start:
-            break
+    Q = [q.copy()]
+    for _ in range(round(Tmax_start / dt)):
         dqgoal = ik.compute_target_velocity(q, pginit)
         q += dt * dqgoal
-        kuka.cmd(q)
-        pybullet_api.time.sleep(dt * float(gui))
+        Q.append(q.copy())
 
-    # Plan a trajectory
+    # Plan a trajectory for the box
     GpS0 = [GxS0, GyS0]
     GpST = [GxST, GyST]
     plan = to_mpcc_planner.plan(GpS0, GthetaS0, GpST, GthetaST)
 
-    # Main loop
+    # Push: track the contact point of the planned box
     p = pginit.copy()
-    start_time = pybullet_api.time.time()
-    while True:
-        t = pybullet_api.time.time() - start_time
-        if t > to_mpcc_planner.Tmax:
-            break
-        boxpose = box.get_pose()
+    for k in range(round(to_mpcc_planner.Tmax / dt)):
         dqgoal = ik.compute_target_velocity(q, p)
         q += dt * dqgoal
-        state = plan(t)
+        Q.append(q.copy())
+        state = plan(k * dt)
         SpC = optas.vertcat(0.5 * Ly, 0.5 * Ly * optas.tan(state[3]))
         GpC = state[:2] + rot2(state[2] + state[3] - 0.5 * optas.np.pi) @ SpC
         dr = rot2(state[2] + state[3] - 0.5 * optas.np.pi) @ optas.vertcat(
@@ -385,16 +342,39 @@ def main(gui=True):
         )
         GpC -= dr * eff_ball_radius  # accounts for end effector ball radius
         p = GpC.toarray().flatten().tolist() + [0.06]
-        box_position = state[:2].tolist() + [0.06]
-        plan_box.reset(
-            base_position=box_position,
-            base_orientation=yaw2quat(state[2]).toarray().flatten(),
-        )
-        kuka.cmd(q)
-        pybullet_api.time.sleep(dt * float(gui))
 
-    pb.stop()
-    pb.close()
+    if gui:
+        # Play the motion: the box follows its plan
+        vis = optas.Visualizer(
+            camera_position=[1.0, 1.0, 0.7], camera_focal_point=[0.3, 0.2, 0.0]
+        )
+        vis.grid_floor(num_cells=4, stride=0.5)
+        duration = (len(Q) - 1) * dt
+        vis.robot_traj(ik.kuka, optas.np.array(Q).T, animate=True, duration=duration)
+        scale = [Lx, Ly, box_height]
+        vis.box(
+            scale=scale,
+            rgb=[1.0, 0.0, 0.0],
+            alpha=0.5,
+            position=[GxST, GyST, 0.5 * box_height],
+            orientation=[0.0, 0.0, GthetaST],
+        )
+        box = vis.box(
+            scale=scale, rgb=[0.0, 1.0, 0.0], position=[GxS0, GyS0, 0.5 * box_height]
+        )
+
+        def move_box(t):
+            state = plan(min(max(t - Tmax_start, 0.0), to_mpcc_planner.Tmax))
+            box.position = [float(state[0]), float(state[1]), 0.5 * box_height]
+            box.wxyz = [
+                optas.np.cos(0.5 * state[2]),
+                0,
+                0,
+                optas.np.sin(0.5 * state[2]),
+            ]
+
+        vis.add_animation(move_box, duration)
+        vis.start()
 
     return 0
 

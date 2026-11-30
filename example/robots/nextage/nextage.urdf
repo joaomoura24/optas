@@ -23,7 +23,10 @@
   </material>
   <material name="White">
     <color rgba="1.0 1.0 1.0 1.0"/>
-  </material>  
+  </material>
+  <material name="OffWhite">
+    <color rgba="0.9 0.9 0.9 1.0"/>
+  </material>
   <joint name="CAMERA_HEAD_L" type="fixed">
     <origin rpy="0 0.25 0" xyz="0.0175 0.0725 0.105"/>
     <parent link="HEAD_JOINT1_Link"/>
@@ -66,8 +69,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/WAIST_Link_mesh.dae"/>
+        <mesh filename="meshes/WAIST_Link_mesh.stl"/>
       </geometry>
+      <material name="Grey"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0.0 0 0.098"/>
@@ -95,8 +99,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/CHEST_JOINT0_Link_mesh.dae"/>
+        <mesh filename="meshes/CHEST_JOINT0_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0.1575"/>
@@ -150,8 +155,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/HEAD_JOINT0_Link_mesh.dae"/>
+        <mesh filename="meshes/HEAD_JOINT0_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="1.57079 0 0" xyz="0 0.01 0.08"/>
@@ -169,8 +175,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/HEAD_JOINT1_Link_mesh.dae"/>
+        <mesh filename="meshes/HEAD_JOINT1_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0.26 0" xyz="-0.05 0 0.12"/>
@@ -188,8 +195,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT0_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT0_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0.00775 0.095"/>
@@ -219,8 +227,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT1_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT1_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0.3 0" xyz="-0.043 0.12 -0.13"/>
@@ -244,8 +253,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT2_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT2_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="1.57079 0 0" xyz="0 0.025 0"/>
@@ -275,8 +285,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT3_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT3_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="1.57079 0 0" xyz="0.1495 -0.003 0"/>
@@ -306,8 +317,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT4_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT4_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 -0.002 -0.06"/>
@@ -331,8 +343,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/LARM_JOINT5_Link_mesh.dae"/>
+        <mesh filename="meshes/LARM_JOINT5_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0.0065"/>
@@ -350,8 +363,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT0_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT0_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 -0.00775 0.095"/>
@@ -381,8 +395,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT1_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT1_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0.3 0" xyz="-0.043 -0.12 -0.13"/>
@@ -406,8 +421,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT2_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT2_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="1.57079 0 0" xyz="0 -0.025 0"/>
@@ -437,8 +453,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT3_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT3_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="1.57079 0 0" xyz="0.1495 -0.003 0"/>
@@ -468,8 +485,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT4_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT4_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 -0.002 -0.06"/>
@@ -493,8 +511,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/RARM_JOINT5_Link_mesh.dae"/>
+        <mesh filename="meshes/RARM_JOINT5_Link_mesh.stl"/>
       </geometry>
+      <material name="OffWhite"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0.0065"/>
@@ -635,8 +654,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/BASE_Link_mesh.dae"/>
+        <mesh filename="meshes/BASE_Link_mesh.stl"/>
       </geometry>
+      <material name="Grey"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="-0.19 0 -0.435"/>
@@ -682,8 +702,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/L_CAM.dae"/>
+        <mesh filename="meshes/L_CAM.stl"/>
       </geometry>
+      <material name="White"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 -0.025"/>
@@ -732,8 +753,9 @@
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/R_CAM.dae"/>
+        <mesh filename="meshes/R_CAM.stl"/>
       </geometry>
+      <material name="White"/>
     </visual>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 -0.025"/>

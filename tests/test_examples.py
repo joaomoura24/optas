@@ -2,6 +2,7 @@ import os
 import sys
 import pathlib
 import importlib
+import runpy
 import pytest
 
 optas_path = pathlib.Path(
@@ -10,11 +11,6 @@ optas_path = pathlib.Path(
 examples_path = optas_path / "example"
 
 sys.path.append(str(examples_path.absolute()))
-
-# Examples that simulate their plans in PyBullet, an optional dependency
-needs_pybullet = pytest.mark.skipif(
-    importlib.util.find_spec("pybullet") is None, reason="pybullet not installed"
-)
 
 
 def import_module(path):
@@ -35,12 +31,6 @@ def load_main_function(filename):
     return main
 
 
-@needs_pybullet
-def test_dual_arm():
-    main = load_main_function("dual_arm.py")
-    assert main(gui=False) == 0
-
-
 def test_planar_idk():
     main = load_main_function("planar_idk.py")
     assert main() == 0
@@ -49,18 +39,6 @@ def test_planar_idk():
 def test_planar_ik():
     main = load_main_function("planar_ik.py")
     assert main() == 0
-
-
-@needs_pybullet
-def test_figure_eight_plan():
-    main = load_main_function("figure_eight_plan.py")
-    assert main(gui=False) == 0
-
-
-@needs_pybullet
-def test_figure_eight_plan_6dof():
-    main = load_main_function("figure_eight_plan_6dof.py")
-    assert main(gui=False) == 0
 
 
 def test_point_mass_mpc():
@@ -78,29 +56,57 @@ def test_point_mass_planner_mixedinteger():
     assert main(show=False) == 0
 
 
-@needs_pybullet
-def test_pushing():
-    main = load_main_function("pushing.py")
-    assert main(gui=False) == 0
-
-
-@needs_pybullet
-def test_pybullet_api():
-    main = load_main_function("pybullet_api.py")
-    assert main(gui=False) == 0
-
-
-@needs_pybullet
-def test_simple_joint_space_planner():
-    main = load_main_function("simple_joint_space_planner.py")
-    assert main(gui=False) == 0
-
-
 def test_sphere_collision_avoidance():
     main = load_main_function("sphere_collision_avoidance.py")
     assert main(vis=False) == 0
 
 
-# def test_example():
-#     path = examples_path / "example.py"
-#     module = import_module(path)
+@pytest.fixture
+def headless_visualizer(monkeypatch):
+    """Visualizer.start shows the end of the animations and stops, instead of serving."""
+    visualize = pytest.importorskip("optas.visualize")
+
+    def start(self):
+        self.show_time(1e9)
+        self.server.stop()
+
+    monkeypatch.setattr(visualize.Visualizer, "start", start)
+    monkeypatch.setattr("matplotlib.pyplot.show", lambda *args, **kwargs: None)
+
+
+# Examples that plan a motion, then play it in the visualizer when gui=True
+PLANNERS = [
+    "dual_arm.py",
+    "figure_eight_plan.py",
+    "figure_eight_plan_6dof.py",
+    "pushing.py",
+    "simple_joint_space_planner.py",
+    "TrackingBall.py",
+]
+
+
+@pytest.mark.parametrize("script", PLANNERS)
+def test_planners(script):
+    main = load_main_function(script)
+    assert main(gui=False) == 0
+
+
+@pytest.mark.parametrize("script", PLANNERS)
+def test_planners_visualized(script, headless_visualizer):
+    main = load_main_function(script)
+    assert main(gui=True) == 0
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["example.py"] + [f"visualizer_example_{i}.py" for i in range(1, 7)],
+)
+def test_visualizer_scripts(script, headless_visualizer, monkeypatch):
+    monkeypatch.chdir(examples_path)
+    monkeypatch.setattr(sys, "argv", [script])
+    runpy.run_path(str(examples_path / script), run_name="__main__")
+
+
+def test_sphere_collision_avoidance_visualized(headless_visualizer):
+    main = load_main_function("sphere_collision_avoidance.py")
+    main(vis=True)

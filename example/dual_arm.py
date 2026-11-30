@@ -7,9 +7,6 @@ import pathlib
 import optas
 from optas.templates import Manager
 
-# PyBullet
-import pybullet_api
-
 kukal_base_position = [0.0, -0.25, 0.0]
 kukar_base_position = [0.0, 0.25, 0.0]
 
@@ -121,6 +118,8 @@ class DualKukaPlanner(Manager):
         solver = optas.CasADiSolver(optimization).setup("ipopt")
 
         # Save variables for later
+        self.kukal = kukal
+        self.kukar = kukar
         self.kukal_name = kukal_name
         self.kukar_name = kukar_name
         self.Tmax = Tmax
@@ -171,42 +170,24 @@ class DualKukaPlanner(Manager):
 def main(gui=True):
     dual_kuka_planner = DualKukaPlanner()
 
-    hz = 50
-    dt = 1.0 / float(hz)
-    pb = pybullet_api.PyBullet(dt, gui=gui)
-
-    box = pybullet_api.DynamicBox(
-        base_position=[0.75, 0, 0.15], half_extents=[0.15, 0.15, 0.15]
-    )
-
-    kukal = pybullet_api.KukaLWR(base_position=kukal_base_position)
-    kukar = pybullet_api.KukaLWR(base_position=kukar_base_position)
-
     qc = optas.np.deg2rad([0, -30, 0, 90, 0, 30, 0])
-    kukal.reset(qc)
-    kukar.reset(qc)
-
     dual_kuka_planner.reset(qc, qc)
     planl, planr = dual_kuka_planner.plan()
 
-    pb.start()
-    pybullet_api.time.sleep(2.0)
-    start_time = pybullet_api.time.time()
-
-    while True:
-        t = pybullet_api.time.time() - start_time
-        if t > dual_kuka_planner.Tmax:
-            break
-
-        kukal.cmd(planl(t))
-        kukar.cmd(planr(t))
-
-        pybullet_api.time.sleep(dt * float(gui))
-
-    pybullet_api.time.sleep(10.0 * float(gui))
-
-    pb.stop()
-    pb.close()
+    if gui:
+        # Play the plan
+        Tmax = dual_kuka_planner.Tmax
+        t = optas.np.linspace(0.0, Tmax, round(50 * Tmax) + 1)
+        vis = optas.Visualizer(camera_position=[2.5, 1.0, 1.5])
+        vis.grid_floor(num_cells=4, stride=0.5)
+        vis.box(scale=[0.3, 0.3, 0.3], rgb=[0, 1, 0], position=[0.75, 0, 0.15])
+        for robot, plan in [
+            (dual_kuka_planner.kukal, planl),
+            (dual_kuka_planner.kukar, planr),
+        ]:
+            Q = optas.np.column_stack([plan(ti) for ti in t])
+            vis.robot_traj(robot, Q, animate=True, duration=Tmax)
+        vis.start()
 
     return 0
 

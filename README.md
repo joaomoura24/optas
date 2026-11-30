@@ -118,7 +118,7 @@ solution = solver.solve()
 q_solution = solution[f"{name}/q"]
 
 # Visualize the robot
-vis = optas.Visualizer(quit_after_delay=2.0)
+vis = optas.Visualizer()
 
 # Draw goal position and start visualizer
 vis.sphere(0.05, rgb=[0, 1, 0], position=p_goal.toarray().flatten().tolist())
@@ -127,6 +127,9 @@ vis.robot(robot, q=q_solution, display_link_names=True, show_links=True)  # solu
 
 vis.start()
 ```
+
+`vis.start()` prints the address of the visualizer, http://localhost:8080, to open in a web browser, and serves it until Ctrl+C.
+On a remote machine, open `http://<remote-host>:8080` or forward the port with `ssh -L 8080:localhost:8080 <remote-host>`.
 
 Run the example script [example.py](example/example.py).
 Other examples, including dual-arm planning, Model Predictive Control, Trajectory Optimization, etc can be found in the [example/](example) directory.
@@ -194,7 +197,7 @@ Optional features are available as extras, e.g. `'pyoptas[vis,xacro] @ git+...'`
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `vis` | vtk | `optas.Visualizer` |
+| `vis` | viser, trimesh | `optas.Visualizer` (in the web browser) |
 | `xacro` | xacro | loading models from xacro files |
 | `all` | all of the above | |
 
@@ -223,7 +226,6 @@ Add `-e` (e.g. `$ pip install -e '.[test]'`) to work on the code without reinsta
 1. `$ cd /path/to/optas`
 2. `$ pytest tests` runs all tests; a single file can be run with e.g. `$ pytest tests/test_solver.py`
 
-Example tests that simulate in PyBullet are skipped unless it is installed (`$ pip install pybullet`).
 The code generation tests are skipped unless `gcc` is installed.
 
 # Known Issues

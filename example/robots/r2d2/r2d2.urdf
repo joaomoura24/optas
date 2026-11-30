@@ -10,6 +10,9 @@
   <material name="white">
     <color rgba="1 1 1 1"/>
   </material>
+  <material name="dark_grey">
+    <color rgba="0.25 0.25 0.25 1"/>
+  </material>
 
   <link name="base_link">
     <visual>
@@ -274,12 +277,13 @@
     <visual>
       <origin rpy="0.0 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/l_finger.dae"/>
+        <mesh filename="meshes/l_finger.stl"/>
       </geometry>
+      <material name="dark_grey"/>
     </visual>
     <collision>
       <geometry>
-        <mesh filename="meshes/l_finger.dae"/>
+        <mesh filename="meshes/l_finger.stl"/>
       </geometry>
       <origin rpy="0.0 0 0" xyz="0 0 0"/>
     </collision>
@@ -298,12 +302,13 @@
     <visual>
       <origin rpy="0.0 0 0" xyz="0.09137 0.00495 0"/>
       <geometry>
-        <mesh filename="meshes/l_finger_tip.dae"/>
+        <mesh filename="meshes/l_finger_tip.stl"/>
       </geometry>
+      <material name="dark_grey"/>
     </visual>
     <collision>
       <geometry>
-        <mesh filename="meshes/l_finger_tip.dae"/>
+        <mesh filename="meshes/l_finger_tip.stl"/>
       </geometry>
       <origin rpy="0.0 0 0" xyz="0.09137 0.00495 0"/>
     </collision>
@@ -325,12 +330,13 @@
     <visual>
       <origin rpy="-3.1415 0 0" xyz="0 0 0"/>
       <geometry>
-        <mesh filename="meshes/l_finger.dae"/>
+        <mesh filename="meshes/l_finger.stl"/>
       </geometry>
+      <material name="dark_grey"/>
     </visual>
     <collision>
       <geometry>
-        <mesh filename="meshes/l_finger.dae"/>
+        <mesh filename="meshes/l_finger.stl"/>
       </geometry>
       <origin rpy="-3.1415 0 0" xyz="0 0 0"/>
     </collision>
@@ -349,12 +355,13 @@
     <visual>
       <origin rpy="-3.1415 0 0" xyz="0.09137 0.00495 0"/>
       <geometry>
-        <mesh filename="meshes/l_finger_tip.dae"/>
+        <mesh filename="meshes/l_finger_tip.stl"/>
       </geometry>
+      <material name="dark_grey"/>
     </visual>
     <collision>
       <geometry>
-        <mesh filename="meshes/l_finger_tip.dae"/>
+        <mesh filename="meshes/l_finger_tip.stl"/>
       </geometry>
       <origin rpy="-3.1415 0 0" xyz="0.09137 0.00495 0"/>
     </collision>
