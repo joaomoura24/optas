@@ -10,7 +10,7 @@ for i in range(n):
     traj[:, i] = (1 - alpha) * start + alpha * end
 
 vis = Visualizer()
-vis.text(position=[0.0, 0.0, 0.5], scale=[0.01, 0.01, 0.01])
+vis.text("Hello, world!", position=[0.0, 0.0, 0.5])
 vis.grid_floor(stride=0.1, euler=[0, 45, 0])
 vis.sphere(position=[0, 0, 0], radius=0.3, alpha=0.8, rgb=[1, 0, 0])
 vis.link(axis_scale=1.0)

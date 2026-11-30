@@ -29,11 +29,5 @@ vis.robot(
     q=robot_model.get_random_joint_positions(),
     show_links=True,
     display_link_names=True,
-    link_names_alpha=0.4,
 )
-
-save = True
-if save:
-    vis.save("vis.png")
-else:
-    vis.start()
+vis.start()

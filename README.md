@@ -118,7 +118,7 @@ solution = solver.solve()
 q_solution = solution[f"{name}/q"]
 
 # Visualize the robot
-vis = optas.Visualizer(quit_after_delay=2.0)
+vis = optas.Visualizer()
 
 # Draw goal position and start visualizer
 vis.sphere(0.05, rgb=[0, 1, 0], position=p_goal.toarray().flatten().tolist())

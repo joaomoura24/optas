@@ -126,7 +126,6 @@ def main(vis=True):
     vis.robot_traj(robot_model, Q, animate=True, duration=duration)
     vis.robot(robot_model, q0, alpha=0.5)
     vis.grid_floor()
-    # vis.link(optas.DM.eye(4), axis_scale=1, axis_linewidth=8)
     for i in range(6):
         vis.sphere(radius=obsrad[i], position=obs[:, i], rgb=[1.0, 0.0, 0.0])
 

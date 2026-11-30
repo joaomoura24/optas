@@ -2,6 +2,7 @@ import os
 import sys
 import pathlib
 import importlib
+import runpy
 import pytest
 
 optas_path = pathlib.Path(
@@ -101,6 +102,28 @@ def test_sphere_collision_avoidance():
     assert main(vis=False) == 0
 
 
-# def test_example():
-#     path = examples_path / "example.py"
-#     module = import_module(path)
+@pytest.fixture
+def headless_visualizer(monkeypatch):
+    """Visualizer.start shows the end of the animations and stops, instead of serving."""
+    visualize = pytest.importorskip("optas.visualize")
+
+    def start(self):
+        self.show_time(1e9)
+        self.server.stop()
+
+    monkeypatch.setattr(visualize.Visualizer, "start", start)
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["example.py"] + [f"visualizer_example_{i}.py" for i in range(1, 7)],
+)
+def test_visualizer_scripts(script, headless_visualizer, monkeypatch):
+    monkeypatch.chdir(examples_path)
+    monkeypatch.setattr(sys, "argv", [script])
+    runpy.run_path(str(examples_path / script), run_name="__main__")
+
+
+def test_sphere_collision_avoidance_visualized(headless_visualizer):
+    main = load_main_function("sphere_collision_avoidance.py")
+    main(vis=True)

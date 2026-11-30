@@ -261,7 +261,7 @@ class Visualizer:
         @param position_traj The positions, as a 3 x n array.
         @param radius The radius of the spheres.
         @param rgb The Red-Green-Blue values in range [0, 1].
-        @param alpha_spec Transparency of the spheres, see _alphas (ignored when animated).
+        @param alpha_spec Transparency of the spheres, see _alphas (the moving sphere takes the first one).
         @param animate When True, one sphere moves through the positions in duration seconds (played by start()).
         @param duration Duration of the animation (s).
         @return The viser handles.
@@ -274,7 +274,7 @@ class Visualizer:
                 for i, alpha in enumerate(_alphas(alpha_spec, n))
             ]
 
-        handle = self.sphere(radius, traj[:, 0], rgb)
+        handle = self.sphere(radius, traj[:, 0], rgb, _alphas(alpha_spec, n)[0])
 
         def update(t):
             handle.position = traj[:, self._frame(t, duration, n)]
@@ -568,7 +568,7 @@ class Visualizer:
 
         @param robot_model The robot model defining the kinematics and visuals.
         @param Q Joint configuration trajectory, as an ndof x n array.
-        @param alpha_spec Transparency of the robots, see _alphas (ignored when animated).
+        @param alpha_spec Transparency of the robots, see _alphas (the moving robot takes the first one).
         @param show_links When True, the link frames are drawn.
         @param link_axis_scale The axis length of the link frames.
         @param display_link_names When True, the link names are drawn.
@@ -589,7 +589,8 @@ class Visualizer:
                 handles += self.robot(robot_model, Q[:, i], alpha=alpha, **options)
             return handles
 
-        handles = self.robot(robot_model, Q[:, 0], **options)
+        alpha = _alphas(alpha_spec, n)[0]
+        handles = self.robot(robot_model, Q[:, 0], alpha=alpha, **options)
 
         def update(t):
             q = Q[:, self._frame(t, duration, n)]
