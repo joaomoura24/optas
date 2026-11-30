@@ -1,21 +1,26 @@
+import os
+import pathlib
 import optas
 import numpy as np
-from pybullet_api import *
 from optas.templates import Manager
+
+cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
 
 
 class SimpleJointSpacePlanner(Manager):
-    def __init__(self, urdf_string, ee_link, duration):
+    def __init__(self, xacro_filename, ee_link, duration):
         self.duration = duration
         self.ee_link = ee_link
-        self.urdf_string = urdf_string
+        self.xacro_filename = xacro_filename
         super().__init__()
 
     def setup_solver(self):
         T = 20  # number of time steps
         dt = self.duration / float(T - 1)
 
-        self.robot = optas.RobotModel(urdf_string=self.urdf_string, time_derivs=[0, 1])
+        self.robot = optas.RobotModel(
+            xacro_filename=self.xacro_filename, time_derivs=[0, 1]
+        )
         self.name = self.robot.get_name()
         builder = optas.OptimizationBuilder(T=T, robots=self.robot, derivs_align=True)
 
@@ -94,43 +99,29 @@ class SimpleJointSpacePlanner(Manager):
         return plan
 
 
-def main(gui=False):
-    hz = 250
-    dt = 1.0 / float(hz)
-    pb = PyBullet(dt, gui=gui)
-    kuka = KukaLBR()
-
+def main(gui=True):
     q0 = np.deg2rad([0, 45, 0, -90, 0, -45, 0])
 
-    kuka.reset(q0)
-
     duration = 4.0  # seconds
-    planner = SimpleJointSpacePlanner(kuka.urdf_string, "lbr_link_ee", duration)
+    xacro_filename = os.path.join(cwd, "robots", "kuka_lbr", "med7.urdf.xacro")
+    planner = SimpleJointSpacePlanner(xacro_filename, "lbr_link_ee", duration)
 
-    qc = kuka.q()
+    qc = q0
     pg = [0.4, 0.3, 0.4]
     og = [0, 1, 0, 0]
 
     planner.reset(qc, pg, og, q0)
     plan = planner.plan()
 
-    pb.start()
-
-    start = time.time()
-    while True:
-        t = time.time() - start
-        if t < duration:
-            kuka.cmd(plan(t))
-        else:
-            print("Completed motion")
-            break
-
     if gui:
-        while True:
-            pass
-
-    pb.stop()
-    pb.close()
+        # Play the plan
+        t = np.linspace(0.0, duration, round(50 * duration) + 1)
+        Q = np.column_stack([plan(ti) for ti in t])
+        vis = optas.Visualizer(camera_position=[1.5, 1.5, 1.5])
+        vis.grid_floor(num_cells=4, stride=0.5)
+        vis.sphere(radius=0.02, position=pg, rgb=[0, 1, 0], alpha=0.5)
+        vis.robot_traj(planner.robot, Q, animate=True, duration=duration)
+        vis.start()
 
     return 0
 

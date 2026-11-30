@@ -279,7 +279,7 @@ class Visualizer:
         def update(t):
             handle.position = traj[:, self._frame(t, duration, n)]
 
-        self._animations.append((float(duration), update))
+        self.add_animation(update, duration)
         return [handle]
 
     def box(
@@ -596,7 +596,7 @@ class Visualizer:
             q = Q[:, self._frame(t, duration, n)]
             self._set_robot_pose(robot_model, handles, q)
 
-        self._animations.append((float(duration), update))
+        self.add_animation(update, duration)
         return handles
 
     #
@@ -609,6 +609,14 @@ class Visualizer:
         if n == 1 or duration <= 0.0:
             return n - 1
         return int(round(min(max(t / duration, 0.0), 1.0) * (n - 1)))
+
+    def add_animation(self, update: Callable[[float], None], duration: float) -> None:
+        """! Add an animation played by start(), e.g. to move handles returned by the drawing methods.
+
+        @param update Function update(t) that sets the scene at time t (s), for t in [0, duration].
+        @param duration Duration of the animation (s).
+        """
+        self._animations.append((float(duration), update))
 
     def show_time(self, t: float) -> None:
         """! Show every animation at time t (s)."""

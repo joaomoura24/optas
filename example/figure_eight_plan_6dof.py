@@ -7,9 +7,6 @@ import pathlib
 # import rospy
 # from sensor_msgs.msg import JointState
 
-# PyBullet
-import pybullet_api
-
 # OpTaS
 import optas
 
@@ -144,32 +141,14 @@ def main(gui=True):
     qc = optas.np.deg2rad([0, 30, 0, -90, 0, -30, 0])
     plan = planner.plan(qc)
 
-    # Setup PyBullet
-    hz = 50
-    dt = 1.0 / float(hz)
-    pb = pybullet_api.PyBullet(dt, gui=gui)
-    kuka = pybullet_api.KukaLWR()
-    kuka.reset(plan(0.0))
-    pb.start()
-
-    # Connect to ROS and publish
-    # rospy.init_node('figure_eight_plan_node')
-    # js_pub = rospy.Publisher('rpbi/kuka_lwr/joint_states/target', JointState, queue_size=10)
-    # rate = rospy.Rate(50)
-    start_time = pybullet_api.time.time()
-
-    # Main loop
-    while True:
-        t = pybullet_api.time.time() - start_time
-        if t > planner.Tmax:
-            break
-        kuka.cmd(plan(t))
-        # js_pub.publish(plan(t))
-        # rate.sleep()
-        pybullet_api.time.sleep(dt * float(gui))
-
-    pb.stop()
-    pb.close()
+    if gui:
+        # Play the plan
+        t = optas.np.linspace(0.0, planner.Tmax, round(50 * planner.Tmax) + 1)
+        Q = optas.np.column_stack([plan(ti) for ti in t])
+        vis = optas.Visualizer(camera_position=[1.5, 1.5, 1.5])
+        vis.grid_floor(num_cells=4, stride=0.5)
+        vis.robot_traj(planner.kuka, Q, animate=True, duration=planner.Tmax)
+        vis.start()
 
     return 0
 

@@ -3,9 +3,6 @@ import os
 import sys
 import pathlib
 
-# PyBullet
-import pybullet_api
-
 # OpTaS
 import optas
 from optas.templates import Manager
@@ -156,29 +153,14 @@ def main(gui=True):
     planner.reset(qc)
     plan = planner.plan()
 
-    # Setup PyBullet
-    hz = 50
-    dt = 1.0 / float(hz)
-    pb = pybullet_api.PyBullet(dt, gui=gui)
-    if planner.kuka_name == "med7":
-        kuka = pybullet_api.KukaLBR()
-    else:
-        kuka = pybullet_api.KukaLWR()
-    kuka.reset(plan(0.0))
-    pb.start()
-
-    start_time = pybullet_api.time.time()
-
-    # Main loop
-    while True:
-        t = pybullet_api.time.time() - start_time
-        if t > planner.Tmax:
-            break
-        kuka.cmd(plan(t))
-        pybullet_api.time.sleep(dt * float(gui))
-
-    pb.stop()
-    pb.close()
+    if gui:
+        # Play the plan
+        t = optas.np.linspace(0.0, planner.Tmax, round(50 * planner.Tmax) + 1)
+        Q = optas.np.column_stack([plan(ti) for ti in t])
+        vis = optas.Visualizer(camera_position=[1.5, 1.5, 1.5])
+        vis.grid_floor(num_cells=4, stride=0.5)
+        vis.robot_traj(planner.kuka, Q, animate=True, duration=planner.Tmax)
+        vis.start()
 
     return 0
 
