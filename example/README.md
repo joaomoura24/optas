@@ -37,7 +37,7 @@ A joint space plan is computed for both arms by solving an optimization problem 
 ### Joint Space Planning
 
 `simple_joint_space_planner.py` plans a joint space trajectory to a goal end-effector pose, keeping the arm above the floor.
-`figure_eight_plan_6dof.py` is the figure of eight planner with the first joint as a parameter instead of a decision variable.
+`figure_eight_plan_6dof.py` is the figure of eight planner with the first joint fixed at its current position (`builder.fix_joints`).
 
 ### Collision Avoidance
 

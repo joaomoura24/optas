@@ -23,9 +23,17 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - Fixed: the visual origin of each URDF link was applied twice.
 - PyBullet is removed (it is no longer in the `example` extra). The examples that played their plans in PyBullet play them in the visualizer instead.
 
+### Fixed joints instead of parameter joints
+
+- `RobotModel(param_joints=...)` is replaced by `OptimizationBuilder.fix_joints(name, joints, values, time_deriv=0)`, which keeps the given joints at `values` (a number, one value per joint, or one column per time step; it can be a parameter) at every time step. All joints are decision variables, so `get_model_states` returns every joint and the joint limits apply to the fixed joints too.
+- The decision variables are named `{name}/q`, `{name}/dq`, ... (and `{name}/y` for a `TaskModel`) instead of `{name}/q/x`; the `{name}/q/p` parameters are removed. Seeds, `to_function` outputs and solutions use the new names.
+- Removed: `get_model_parameters`, `get_model_parameter`, `get_robot_states_and_parameters`, `state_optimized_name`, `state_parameter_name`, `extract_optimized_dimensions`, `extract_parameter_dimensions`, `num_opt_joints`, `num_param_joints`, the `optimized_joint_*` and `parameter_joint_*` names and indexes, and the `*_optimized_joint_limits`.
+- To migrate: build the robot without `param_joints`, use `get_model_states` instead of `get_robot_states_and_parameters`, pass full-size values (no `extract_*_dimensions`), and fix the other joints, e.g. `q_fixed = builder.add_parameter("q_fixed", len(joints))`, `builder.fix_joints(name, joints, q_fixed)`, then `reset_parameters({"q_fixed": ...})`; for velocities, `builder.fix_joints(name, joints, 0.0, time_deriv=1)`.
+
 ### Examples
 
 - The ICRA 2023 paper experiments (`example/experiment1.py`, `experiment2.py`) and their EXOTica files are removed.
 - The examples use CasADi solvers only. `pushing.py` had the pusher angle bounds swapped and the wrong sign on the normal force; both are fixed.
 - `torque_control_example.py` and `pybullet_api.py` are removed: the torque control example needed a physics simulator, and OpTaS focuses on robot motion. `simple_joint_space_planner.py` takes the robot from a xacro file, and `TrackingBall.py` (which was the script twice) shows its plot after the visualizer stops.
+- `figure_eight_plan_6dof.py` uses `fix_joints`, and the examples use the new variable names (the old seeds, e.g. `{name}/q/x` in `figure_eight_plan.py`, `planar_ik.py`, `planar_idk.py` and `pushing.py`, no longer matched).
 - The nextage and r2d2 meshes are STL instead of COLLADA (DAE), so pycollada is not needed; their colours are URDF materials.

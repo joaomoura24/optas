@@ -186,8 +186,8 @@ class TOMPCCPlanner:
 
         self.solver.reset_initial_seed(
             {
-                "state/y/x": state_x_init,
-                "control/u/x": 0.01 * optas.DM.ones(4, self.T),
+                "state/y": state_x_init,
+                "control/u": 0.01 * optas.DM.ones(4, self.T),
             }
         )
 
