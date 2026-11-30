@@ -1,9 +1,11 @@
 # OpTaS Examples
 
 Several examples are contained in this directory.
+Run them from this directory, e.g. `$ python pushing.py`.
 
-The majority of these examples require [PyBullet](https://pybullet.org/wordpress/), and some use the OpTaS visualizer, which requires [VTK](https://vtk.org/).
-Install everything the examples need with `$ pip install .[example]` from the repository root.
+Many examples show their result in the OpTaS visualizer, which runs in the web browser ([viser](https://viser.studio)): open the address it prints, http://localhost:8080, and stop it with Ctrl+C.
+The planning examples first compute the whole motion, then play it back, with a play/pause checkbox and a time slider.
+Install everything the examples need with `$ pip install '.[example]'` from the repository root.
 
 ## Examples
 
@@ -24,10 +26,27 @@ The goal of this example is to demonstrate how multiple robots can be incorporat
 A task space trajectory is hand crafted, for a dual arm setup using two KUKA robot arms.
 A joint space plan is computed for both arms by solving an optimization problem in a single formulation.
 
+### Pushing
+
+`pushing.py` plans how a box is pushed to a goal pose (non-prehensile manipulation with complementarity constraints), then moves a KUKA arm along the contact point with an IK controller.
+
+### Tracking
+
+`TrackingBall.py` tracks a moving goal with the end-effector of a KUKA arm, with a velocity controller solved at every step, and plots the tracking error.
+
+### Joint Space Planning
+
+`simple_joint_space_planner.py` plans a joint space trajectory to a goal end-effector pose, keeping the arm above the floor.
+`figure_eight_plan_6dof.py` is the figure of eight planner with the first joint as a parameter instead of a decision variable.
+
+### Collision Avoidance
+
+`sphere_collision_avoidance.py` plans a trajectory for a KUKA arm that avoids spherical obstacles.
+
 ### Visualization
 
-This is a simple example that shows how to pass the robot model to the visualizer.
-The script that implements this example is `visualization.py`.
+The `visualizer_example_*.py` scripts show the features of the visualizer: shapes, meshes and text (1, 2), a robot (3), a trajectory as a sequence of transparent robots (4), and animations (5, 6).
+Scripts 3 to 6 take the robot as an argument, `lwr` (default) or `lbr`, e.g. `$ python visualizer_example_5.py lbr`.
 
 ### MPC
 

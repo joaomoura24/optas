@@ -13,7 +13,19 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `violated_constraints(x, p=None, tol=1e-6)` returns a list of the violated constraints only (`ViolatedConstraint` with `label`, `lower`, `value`, `upper` and `violation`), instead of four lists of every constraint; the old version also marked equalities as violated whenever they were negative.
 - `evaluate_cost_terms` returns `{label: value}` and `evaluate_cost` a float; in both, `p` defaults to the parameters set by `reset_parameters`.
 
+### Visualizer in the web browser, no PyBullet
+
+- `optas.Visualizer` draws with [viser](https://viser.studio) in the web browser instead of a VTK window; the `vis` extra installs `viser` and `trimesh` instead of `vtk`. `start()` prints the address (http://localhost:8080) and serves until Ctrl+C, or for `quit_after_delay` seconds. `Visualizer` takes `host` and `port`; `window_size` and `background_color` are removed.
+- The drawing methods return viser handles instead of VTK actors, so they can be moved or removed later (`handle.position = ...`, `handle.remove()`).
+- `stl` and `obj` are replaced by `mesh`, which loads any format trimesh reads (with an optional texture). `cylinder_urdf` is replaced by `cylinder`, whose axis is now along z as in URDF. `save` is removed.
+- The VTK styling options are removed: `alpha` and `linewidth` of `line` (now `width`); `scale`, `rgb` and `alpha` of `text`; the line widths, sphere resolutions, link centre colours, link name sizes and colours, and grid transparency and inner lines of `link`, `grid_floor`, `robot` and `robot_traj`.
+- Animations (`robot_traj` and `sphere_traj` with `animate=True`) loop, with a play/pause checkbox and a time slider; the moving robot or sphere takes the first transparency of `alpha_spec`. `add_animation(update, duration)` adds your own, and `show_time(t)` shows every animation at time t.
+- Fixed: the visual origin of each URDF link was applied twice.
+- PyBullet is removed (it is no longer in the `example` extra). The examples that played their plans in PyBullet play them in the visualizer instead.
+
 ### Examples
 
 - The ICRA 2023 paper experiments (`example/experiment1.py`, `experiment2.py`) and their EXOTica files are removed.
 - The examples use CasADi solvers only. `pushing.py` had the pusher angle bounds swapped and the wrong sign on the normal force; both are fixed.
+- `torque_control_example.py` and `pybullet_api.py` are removed: the torque control example needed a physics simulator, and OpTaS focuses on robot motion. `simple_joint_space_planner.py` takes the robot from a xacro file, and `TrackingBall.py` (which was the script twice) shows its plot after the visualizer stops.
+- The nextage and r2d2 meshes are STL instead of COLLADA (DAE), so pycollada is not needed; their colours are URDF materials.

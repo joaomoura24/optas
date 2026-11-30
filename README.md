@@ -128,6 +128,9 @@ vis.robot(robot, q=q_solution, display_link_names=True, show_links=True)  # solu
 vis.start()
 ```
 
+`vis.start()` prints the address of the visualizer, http://localhost:8080, to open in a web browser, and serves it until Ctrl+C.
+On a remote machine, open `http://<remote-host>:8080` or forward the port with `ssh -L 8080:localhost:8080 <remote-host>`.
+
 Run the example script [example.py](example/example.py).
 Other examples, including dual-arm planning, Model Predictive Control, Trajectory Optimization, etc can be found in the [example/](example) directory.
 
@@ -194,7 +197,7 @@ Optional features are available as extras, e.g. `'pyoptas[vis,xacro] @ git+...'`
 
 | Extra | Adds | Needed for |
 |---|---|---|
-| `vis` | vtk | `optas.Visualizer` |
+| `vis` | viser, trimesh | `optas.Visualizer` (in the web browser) |
 | `xacro` | xacro | loading models from xacro files |
 | `all` | all of the above | |
 
