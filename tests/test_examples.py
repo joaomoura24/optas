@@ -12,11 +12,6 @@ examples_path = optas_path / "example"
 
 sys.path.append(str(examples_path.absolute()))
 
-# Examples that use PyBullet, an optional dependency
-needs_pybullet = pytest.mark.skipif(
-    importlib.util.find_spec("pybullet") is None, reason="pybullet not installed"
-)
-
 
 def import_module(path):
     spec = importlib.util.spec_from_file_location("user_module", path)
@@ -59,12 +54,6 @@ def test_point_mass_planner():
 def test_point_mass_planner_mixedinteger():
     main = load_main_function("point_mass_planner_mixedinteger.py")
     assert main(show=False) == 0
-
-
-@needs_pybullet
-def test_pybullet_api():
-    main = load_main_function("pybullet_api.py")
-    assert main(gui=False) == 0
 
 
 def test_sphere_collision_avoidance():

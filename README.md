@@ -223,7 +223,6 @@ Add `-e` (e.g. `$ pip install -e '.[test]'`) to work on the code without reinsta
 1. `$ cd /path/to/optas`
 2. `$ pytest tests` runs all tests; a single file can be run with e.g. `$ pytest tests/test_solver.py`
 
-Example tests that simulate in PyBullet are skipped unless it is installed (`$ pip install pybullet`).
 The code generation tests are skipped unless `gcc` is installed.
 
 # Known Issues
