@@ -97,27 +97,6 @@ class Test_Model:
                 n = np.random.randint(2, 10)
                 model.state_name(n)
 
-    def test_state_parameter_name(self):
-        name = "test"
-        dim = 3
-        time_deriv = [0, 1]
-        symbol = "x"
-        dlim = {
-            0: ([-1, -1, -1], [1, 1, 1]),
-            1: ([0, 0, 0], [1, 1, 2]),
-        }
-        T = 2
-
-        model = optas.models.Model(name, dim, time_deriv, symbol, dlim, T)
-
-        assert model.state_parameter_name(0) == "test/x/p"
-        assert model.state_parameter_name(1) == "test/dx/p"
-
-        for _ in range(NUM_RANDOM):
-            with pytest.raises(AssertionError):
-                n = np.random.randint(2, 10)
-                model.state_parameter_name(n)
-
     def test_get_limits(self):
         name = "test"
         dim = 3
@@ -178,7 +157,6 @@ def test_TaskModel():
 
     model = optas.TaskModel(name, dim, dlim=dlim, T=T)
     assert model.state_name(0) == "test/y"
-    assert model.state_parameter_name(0) == "test/y/p"
     assert model.T == T
 
 
@@ -193,7 +171,6 @@ def test_TaskModel_discrete():
 
     model = optas.TaskModel(name, dim, dlim=dlim, T=T, is_discrete=is_discrete)
     assert model.state_name(0) == "test/y"
-    assert model.state_parameter_name(0) == "test/y/p"
     assert model.T == T
     assert model.is_discrete == is_discrete
 
@@ -204,7 +181,7 @@ class TestRobotModel:
     urdf_filename = "tester_robot.urdf"
     urdf_path = os.path.join(cwd, urdf_filename)
 
-    # Setup model (with no parameterized joints)
+    # Setup model
     model = optas.RobotModel(urdf_filename=urdf_path)
 
     model_expected_joint_names = [
@@ -215,43 +192,10 @@ class TestRobotModel:
     ]
     model_expected_link_names = ["world", "link1", "link2", "link3", "eff"]
     model_expected_actuated_joint_names = ["joint0", "joint1", "joint2"]
-    model_expected_parameter_joint_names = []
-    model_expected_optimized_joint_indexes = [0, 1, 2]
-    model_expected_optimized_joint_names = ["joint0", "joint1", "joint2"]
-    model_expected_parameter_joint_indexes = []
 
     model_expected_lower_actuated_joint_limits = [-1e9, -1, 0]
     model_expected_upper_actuated_joint_limits = [1e9, 1, 1]
     model_expected_velocity_actuated_joint_limits = [1e9, 1, 1]
-    model_expected_lower_optimized_joint_limits = [-1e9, -1, 0]
-    model_expected_upper_optimized_joint_limits = [1e9, 1, 1]
-    model_expected_velocity_optimized_joint_limits = [1e9, 1, 1]
-
-    # Setup model (with parameterized joints)
-    model_p = optas.RobotModel(
-        urdf_filename=os.path.join(cwd, urdf_filename),
-        param_joints=["joint0"],
-    )
-
-    model_p_expected_joint_names = [
-        "joint0",
-        "joint1",
-        "joint2",
-        "eff_joint",
-    ]
-    model_p_expected_link_names = ["world", "link1", "link2", "link3", "eff"]
-    model_p_expected_actuated_joint_names = ["joint0", "joint1", "joint2"]
-    model_p_expected_parameter_joint_names = ["joint0"]
-    model_p_expected_optimized_joint_indexes = [1, 2]
-    model_p_expected_optimized_joint_names = ["joint1", "joint2"]
-    model_p_expected_parameter_joint_indexes = [0]
-
-    model_p_expected_lower_actuated_joint_limits = [-1e9, -1, 0]
-    model_p_expected_upper_actuated_joint_limits = [1e9, 1, 1]
-    model_p_expected_velocity_actuated_joint_limits = [1e9, 1, 1]
-    model_p_expected_lower_optimized_joint_limits = [-1, 0]
-    model_p_expected_upper_optimized_joint_limits = [1, 1]
-    model_p_expected_velocity_optimized_joint_limits = [1, 1]
 
     def test_init(self):
         with pytest.raises(AssertionError):
@@ -266,7 +210,7 @@ class TestRobotModel:
         assert urdf_dirname == self.cwd
 
     def check_items(self, items_label):
-        for model_name in ("model", "model_p"):
+        for model_name in ("model",):
             model = getattr(self, model_name)
             items = getattr(model, items_label)
 
@@ -291,41 +235,13 @@ class TestRobotModel:
     def test_actuated_joint_names(self):
         self.check_items("actuated_joint_names")
 
-    def test_parameter_joint_names(self):
-        self.check_items("parameter_joint_names")
-
-    def test_optimized_joint_indexes(self):
-        self.check_items("optimized_joint_indexes")
-
-    def test_optimized_joint_names(self):
-        self.check_items("optimized_joint_names")
-
-    def test_parameter_joint_indexes(self):
-        self.check_items("parameter_joint_indexes")
-
-    def test_extract_parameter_dimensions(self):
-        q = optas.DM([1, 2, 3])
-        qp = self.model_p.extract_parameter_dimensions(q)
-        assert isclose(q[0].toarray().flatten(), qp.toarray().flatten())
-
-    def test_extract_optimized_dimensions(self):
-        q = optas.DM([1, 2, 3])
-        qopt = self.model_p.extract_optimized_dimensions(q)
-        assert isclose(q[1:].toarray().flatten(), qopt.toarray().flatten())
-
     def check_num(self, label, expected_nums):
-        for model_name, expected_num in zip(("model", "model_p"), expected_nums):
+        for model_name, expected_num in zip(("model",), expected_nums):
             model = getattr(self, model_name)
             assert getattr(model, label) == expected_num
 
     def test_ndof(self):
-        self.check_num("ndof", [3, 3])
-
-    def test_num_opt_joints(self):
-        self.check_num("num_opt_joints", [3, 2])
-
-    def test_num_param_joints(self):
-        self.check_num("num_param_joints", [0, 1])
+        self.check_num("ndof", [3])
 
     def test_get_joint_lower_limit(self):
         joint_null = urdf.Joint()
@@ -363,15 +279,6 @@ class TestRobotModel:
     def test_velocity_actuated_joint_limits(self):
         self.check_items("velocity_actuated_joint_limits")
 
-    def test_lower_optimized_joint_limits(self):
-        self.check_items("lower_optimized_joint_limits")
-
-    def test_upper_optimized_joint_limits(self):
-        self.check_items("upper_optimized_joint_limits")
-
-    def test_velocity_optimized_joint_limits(self):
-        self.check_items("velocity_optimized_joint_limits")
-
     def test_add_base_frame(self):
         model = optas.RobotModel(urdf_filename=self.urdf_path)
         assert model.get_root_link() == "world"
@@ -386,7 +293,7 @@ class TestRobotModel:
 
     def test_get_root_link(self):
         assert self.model.get_root_link() == "world"
-        assert self.model_p.get_root_link() == "world"
+        assert self.model.get_root_link() == "world"
 
     def test_get_link_visual_origin(self):
         for link in self.model.get_urdf().links:
@@ -394,8 +301,8 @@ class TestRobotModel:
             assert isclose(xyz.toarray().flatten(), np.zeros(3))
             assert isclose(rpy.toarray().flatten(), np.zeros(3))
 
-        for link in self.model_p.get_urdf().links:
-            xyz, rpy = self.model_p.get_link_visual_origin(link)
+        for link in self.model.get_urdf().links:
+            xyz, rpy = self.model.get_link_visual_origin(link)
             assert isclose(xyz.toarray().flatten(), np.zeros(3))
             assert isclose(rpy.toarray().flatten(), np.zeros(3))
 
@@ -415,9 +322,9 @@ class TestRobotModel:
             assert isclose(rpy.toarray().flatten(), expected_rpy)
 
         for joint, (expected_xyz, expected_rpy) in zip(
-            self.model_p.get_urdf().joints, expected_joint_origins
+            self.model.get_urdf().joints, expected_joint_origins
         ):
-            xyz, rpy = self.model_p.get_joint_origin(joint)
+            xyz, rpy = self.model.get_joint_origin(joint)
             assert isclose(xyz.toarray().flatten(), expected_xyz)
             assert isclose(rpy.toarray().flatten(), expected_rpy)
 
@@ -431,11 +338,11 @@ class TestRobotModel:
         joint_axis = self.model.get_joint_axis(joints[-1])
         assert isclose(joint_axis.toarray().flatten(), [1, 0, 0])
 
-        joints = self.model_p.get_urdf().joints
+        joints = self.model.get_urdf().joints
         for joint in joints[:-1]:
-            joint_axis = self.model_p.get_joint_axis(joint)
+            joint_axis = self.model.get_joint_axis(joint)
             assert isclose(joint_axis.toarray().flatten(), expected_joint_axis)
-        joint_axis = self.model_p.get_joint_axis(joints[-1])
+        joint_axis = self.model.get_joint_axis(joints[-1])
         assert isclose(joint_axis.toarray().flatten(), [1, 0, 0])
 
     def test_get_actuated_joint_index(self):
@@ -448,9 +355,9 @@ class TestRobotModel:
             assert joint_index == expected_joint_index
 
         for joint_name, expected_joint_index in zip(
-            self.model_p.actuated_joint_names, expected_joint_indexes
+            self.model.actuated_joint_names, expected_joint_indexes
         ):
-            joint_index = self.model_p.get_actuated_joint_index(joint_name)
+            joint_index = self.model.get_actuated_joint_index(joint_name)
             assert joint_index == expected_joint_index
 
     def test_get_random_joint_positions(self):
@@ -625,7 +532,7 @@ class TestRnea:
     cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
     urdf_path = os.path.join(cwd, "tester_robot_revolute.urdf")
 
-    # Setup model (with no parameterized joints) and reference model
+    # Setup model and reference model
     model = optas.RobotModel(urdf_filename=urdf_path)
     tester_robot_model = RobotModelTester(urdf_path)
 

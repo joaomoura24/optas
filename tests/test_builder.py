@@ -119,67 +119,6 @@ class Test_OptimizationBuilder:
         assert state.shape[0] == 4
         assert state.shape[1] == T
 
-    def test_get_model_parameters(self):
-        cwd = pathlib.Path(
-            __file__
-        ).parent.resolve()  # path to current working directory
-        urdf_filename = "tester_robot.urdf"
-        urdf_path = os.path.join(cwd, urdf_filename)
-
-        model = optas.RobotModel(urdf_filename=urdf_path, param_joints=["joint0"])
-        name = model.get_name()
-
-        T = 10
-        builder = optas.OptimizationBuilder(T, robots=model)
-
-        parameters = builder.get_model_parameters(name)
-        assert isinstance(parameters, optas.SX)
-        assert parameters.shape[0] == 1
-        assert parameters.shape[1] == T
-
-    def test_get_model_parameter(self):
-        cwd = pathlib.Path(
-            __file__
-        ).parent.resolve()  # path to current working directory
-        urdf_filename = "tester_robot.urdf"
-        urdf_path = os.path.join(cwd, urdf_filename)
-
-        model = optas.RobotModel(urdf_filename=urdf_path, param_joints=["joint0"])
-        name = model.get_name()
-
-        T = 10
-        builder = optas.OptimizationBuilder(T, robots=model)
-
-        parameters = builder.get_model_parameter(name, 0)
-        assert isinstance(parameters, optas.SX)
-        assert parameters.shape[0] == 1
-        assert parameters.shape[1] == 1
-
-    def test_get_robot_states_and_parameters(self):
-        cwd = pathlib.Path(
-            __file__
-        ).parent.resolve()  # path to current working directory
-        urdf_filename = "tester_robot.urdf"
-        urdf_path = os.path.join(cwd, urdf_filename)
-
-        model = optas.RobotModel(urdf_filename=urdf_path, param_joints=["joint0"])
-        name = model.get_name()
-
-        T = 10
-        builder = optas.OptimizationBuilder(T, robots=model)
-
-        states_and_parameters = builder.get_robot_states_and_parameters(name)
-        assert isinstance(states_and_parameters, optas.SX)
-        assert states_and_parameters.shape[0] == 3
-        assert states_and_parameters.shape[1] == T
-
-    def test_get_model_robot_states_and_parameters_error(self):
-        with pytest.raises(AssertionError):
-            T = 10
-            task_model = optas.TaskModel("test", 3)
-            builder = optas.OptimizationBuilder(T, tasks=task_model)
-            states_and_parameters = builder.get_robot_states_and_parameters("test")
-
     def test_x(self):
         T = 10
         task_model = optas.TaskModel("test", 3)
@@ -196,11 +135,11 @@ class Test_OptimizationBuilder:
         urdf_filename = "tester_robot.urdf"
         urdf_path = os.path.join(cwd, urdf_filename)
 
-        model = optas.RobotModel(urdf_filename=urdf_path, param_joints=["joint0"])
-        name = model.get_name()
+        model = optas.RobotModel(urdf_filename=urdf_path)
 
         T = 10
         builder = optas.OptimizationBuilder(T, robots=model)
+        builder.add_parameter("p", 1, T)
 
         p = builder._p()
         assert isinstance(p, optas.SX)
@@ -354,6 +293,59 @@ class Test_OptimizationBuilder:
         builder = optas.OptimizationBuilder(T, robots=model)
         builder.fix_configuration(name)
         assert builder._lin_eq_constraints.numel() == 3
+
+    def test_fix_joints(self):
+        urdf_path = os.path.join(pathlib.Path(__file__).parent, "tester_robot.urdf")
+        model = optas.RobotModel(urdf_filename=urdf_path, time_derivs=[0, 1])
+        name = model.get_name()
+
+        T = 4
+        builder = optas.OptimizationBuilder(T, robots=model)
+        q_frozen = builder.add_parameter("q_frozen", 2)
+        builder.fix_joints(name, ["joint2", "joint0"], q_frozen)
+        builder.fix_joints(name, ["joint1"], 0.0, time_deriv=1)
+        assert builder._lin_eq_constraints.numel() == 2 * T + (T - 1)
+
+        # joint1 moves to its goal, the fixed joints stay at the parameter values
+        Q = builder.get_model_states(name)
+        builder.add_cost_term("goal", optas.sumsqr(Q - optas.DM([0.0, 0.5, 0.0])))
+        dQ = builder.get_model_states(name, time_deriv=1)
+        builder.add_cost_term("dq", optas.sumsqr(dQ - 1.0))  # dq = 1 unless fixed
+        solver = optas.CasADiSolver(builder.build()).setup("qpoases")
+        solver.reset_parameters({"q_frozen": [0.3, -0.2]})
+        solution = solver.solve()
+        assert solver.did_solve()
+        Q = solution[f"{name}/q"].toarray()
+        assert Q.shape == (3, T)
+        assert optas.np.allclose(Q[0], -0.2) and optas.np.allclose(Q[2], 0.3)
+        assert optas.np.allclose(Q[1], 0.5)
+        dQ = solution[f"{name}/dq"].toarray()
+        assert optas.np.allclose(dQ[1], 0.0) and optas.np.allclose(dQ[[0, 2]], 1.0)
+
+    @pytest.mark.parametrize(
+        "values", [1.0, [1.0, 2.0], optas.np.ones((2, 3)), optas.DM.ones(2, 3)]
+    )
+    def test_fix_joints_values(self, values):
+        urdf_path = os.path.join(pathlib.Path(__file__).parent, "tester_robot.urdf")
+        model = optas.RobotModel(urdf_filename=urdf_path)
+        builder = optas.OptimizationBuilder(3, robots=model)
+        builder.fix_joints(model.get_name(), ["joint0", "joint1"], values)
+        assert builder._lin_eq_constraints.numel() == 6
+
+    def test_fix_joints_errors(self):
+        urdf_path = os.path.join(pathlib.Path(__file__).parent, "tester_robot.urdf")
+        model = optas.RobotModel(urdf_filename=urdf_path)
+        name = model.get_name()
+        task = optas.TaskModel("task", 2)
+        builder = optas.OptimizationBuilder(3, robots=model, tasks=task)
+        with pytest.raises(ValueError, match="no actuated joints"):
+            builder.fix_joints(name, ["joint0", "eff_joint", "nope"], 0.0)
+        with pytest.raises(ValueError, match="must be a scalar"):
+            builder.fix_joints(name, ["joint0", "joint1"], [1.0, 2.0, 3.0])
+        with pytest.raises(ValueError, match="not a robot model"):
+            builder.fix_joints("task", ["joint0"], 0.0)
+        builder.fix_joints(name, [], 0.0)  # nothing to fix
+        assert builder._lin_eq_constraints.numel() == 0
 
     def test_build_QuadraticCostUnconstrained(self):
         T = 10

@@ -28,7 +28,6 @@ class Planner:
         self.kuka = optas.RobotModel(
             urdf_filename=urdf_filename,
             time_derivs=[0, 1],  # i.e. joint position/velocity trajectory
-            param_joints=["lwr_arm_0_joint"],
         )
         self.kuka_name = self.kuka.get_name()
 
@@ -40,11 +39,11 @@ class Planner:
             "qc", self.kuka.ndof
         )  # current robot joint configuration
 
+        # Constraint: the first joint stays at its current position (6 dof plan)
+        builder.fix_joints(self.kuka_name, ["lwr_arm_0_joint"], qc[0])
+
         # Constraint: initial configuration
-        builder.initial_configuration(
-            self.kuka_name,
-            self.kuka.extract_optimized_dimensions(qc),
-        )
+        builder.initial_configuration(self.kuka_name, qc)
         builder.initial_configuration(
             self.kuka_name, time_deriv=1
         )  # initial joint vel is zero
@@ -57,7 +56,7 @@ class Planner:
         )
 
         # Get joint trajectory
-        Q = builder.get_robot_states_and_parameters(
+        Q = builder.get_model_states(
             self.kuka_name
         )  # ndof-by-T symbolic array for robot trajectory
 
@@ -83,7 +82,7 @@ class Planner:
         builder.add_cost_term("ee_path", 1000.0 * optas.sumsqr(path - pos_ee))
 
         # Cost: minimize joint velocity
-        dQ = builder.get_robot_states_and_parameters(self.kuka_name, time_deriv=1)
+        dQ = builder.get_model_states(self.kuka_name, time_deriv=1)
         builder.add_cost_term("min_join_vel", 0.01 * optas.sumsqr(dQ))
 
         # Prevent rotation in end-effector
@@ -97,17 +96,10 @@ class Planner:
     def plan(self, qc):
         # Set initial seed, note joint velocity will be set to zero
         Q0 = optas.diag(qc) @ optas.DM.ones(self.kuka.ndof, self.T)
-        self.solver.reset_initial_seed(
-            {f"{self.kuka_name}/q/x": self.kuka.extract_optimized_dimensions(Q0)}
-        )
+        self.solver.reset_initial_seed({f"{self.kuka_name}/q": Q0})
 
         # Set parameters
-        self.solver.reset_parameters(
-            {
-                "qc": optas.DM(qc),
-                f"{self.kuka_name}/q/p": self.kuka.extract_parameter_dimensions(Q0),
-            }
-        )
+        self.solver.reset_parameters({"qc": optas.DM(qc)})
 
         # Solve problem
         solution = self.solver.solve()

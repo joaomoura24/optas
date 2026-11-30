@@ -161,7 +161,7 @@ A problem solved with `CasADiSolver` can be turned into C and compiled (needs `g
 solver = optas.CasADiSolver(optimization).setup("sqpmethod", {"qpsol": "qrqp"})
 solver.reset_parameters({"q_nominal": q_nominal})  # parameters that are not inputs keep these values
 solver.reset_initial_seed({f"{name}/q": q_nominal})
-F = solver.to_function("ik", inputs=["p_goal"], outputs=[f"{name}/q/x"])
+F = solver.to_function("ik", inputs=["p_goal"], outputs=[f"{name}/q"])
 library = solver.generate(F, "build")  # build/ik.c, build/ik.h, build/libik.so
 ```
 
