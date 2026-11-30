@@ -93,14 +93,10 @@ class OptimizationBuilder:
         # Setup decision variables and parameters
         for model in self._models:
             for d in model.time_derivs:
-                n_s_x = model.state_optimized_name(d)
                 t = T - d if not derivs_align else T
-                if isinstance(model, RobotModel):
-                    self.add_decision_variables(n_s_x, model.num_opt_joints, t)
-                    n_s_p = model.state_parameter_name(d)
-                    self.add_parameter(n_s_p, model.num_param_joints, t)
-                else:
-                    self.add_decision_variables(n_s_x, model.dim, t, model.is_discrete)
+                self.add_decision_variables(
+                    model.state_name(d), model.dim, t, model.is_discrete
+                )
 
     def get_model_names(self) -> List[str]:
         """! Return the names of each model.
@@ -149,63 +145,7 @@ class OptimizationBuilder:
         assert (
             time_deriv in model.time_derivs
         ), f"model '{name}', was not specified with time derivative to order {time_deriv}"
-        name = model.state_optimized_name(time_deriv)
-        return self._decision_variables[name]
-
-    def get_model_parameters(self, name: str, time_deriv: int = 0) -> CasADiArrayType:
-        """! Get the array of parameters for a given model.
-
-        @param name Name of the model.
-        @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.).
-        @return The array of parameters where dim is the number of model parameters, and T is the number of time-steps in the trajectory.
-        """
-        model = self.get_model(name)
-        assert (
-            time_deriv in model.time_derivs
-        ), f"model '{name}', was not specified with time derivative to order {time_deriv}"
-        name = model.state_parameter_name(time_deriv)
-        return self._parameters[name]
-
-    def get_model_parameter(
-        self, name: str, t: int, time_deriv: int = 0
-    ) -> CasADiArrayType:
-        """! Get the model parameter at a given time.
-
-        @param name Name of the model.
-        @param t Index of the desired state.
-        @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.).
-        @return The parameter vector where dim is the model number of parameters
-        """
-        parameters = self.get_model_parameters(name, time_deriv)
-        return parameters[:, t]
-
-    def get_robot_states_and_parameters(
-        self, name: str, time_deriv: int = 0
-    ) -> CasADiArrayType:
-        """! Get the vector of states and parameters for a given model.
-
-        Note that method only applies to to RobotModel.
-        To be replaced by get_model_states_and_parameters once parameters are added to base class Model.
-
-        @param name Name of the model.
-        @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.)
-        @return The vector of parameters where dim is the number of model states and parameters (for a robot it should correspond to the degrees of freedom), and T is the number of time-steps in the trajectory.
-        """
-
-        model = self.get_model(name)
-        assert isinstance(model, RobotModel), "this method only applies to robot models"
-
-        states = self.get_model_states(name, time_deriv=time_deriv)
-        parameters = self.get_model_parameters(name, time_deriv=time_deriv)
-
-        states_and_params = cs.SX.zeros(model.dim, max(1, self.T - time_deriv))
-        for idx in range(model.num_param_joints):
-            states_and_params[model.parameter_joint_indexes[idx], :] = parameters[
-                idx, :
-            ]
-        for idx in range(model.num_opt_joints):
-            states_and_params[model.optimized_joint_indexes[idx], :] = states[idx, :]
-        return states_and_params
+        return self._decision_variables[model.state_name(time_deriv)]
 
     def _x(self) -> CasADiArrayType:
         """! Return the decision variables as a casadi.SX vector.
@@ -472,10 +412,7 @@ class OptimizationBuilder:
             xd = xd[:, :-1]
 
         # Integrate states
-        if isinstance(model, RobotModel):
-            integr = setup_integr_func(model.num_opt_joints, n)
-        else:
-            integr = setup_integr_func(model.dim, n)
+        integr = setup_integr_func(model.dim, n)
         name = f"__integrate_model_states_{name}_{time_deriv}__"
         self.add_equality_constraint(name, integr(x[:, :-1], x[:, 1:], xd, dt))
 
@@ -548,6 +485,49 @@ class OptimizationBuilder:
         self.add_equality_constraint(
             n, lhs=x0, rhs=config
         )  # config will be zero when None
+
+    def fix_joints(
+        self,
+        name: str,
+        joints: List[str],
+        values: Union[float, ArrayType, CasADiArrayType],
+        time_deriv: int = 0,
+    ) -> None:
+        """! Fix joints of a robot model to given values at every time step.
+
+        For example on a robot with two arms and a shared torso: solve for the first arm and
+        the torso, then fix them to that solution (passed as a parameter) to solve for the
+        second arm.
+
+        @param name Name of the robot model.
+        @param joints Names of the joints to fix.
+        @param values Values of the joints: a scalar, one value per joint, or one column per time step. It can depend on parameters.
+        @param time_deriv The time-deriviative to fix (i.e. position is 0, velocity is 1, etc.). The default is 0.
+        """
+        model = self.get_model(name)
+        if not isinstance(model, RobotModel):
+            raise ValueError(f"model '{name}' is not a robot model")
+        unknown = [j for j in joints if j not in model.actuated_joint_names]
+        if unknown:
+            raise ValueError(f"model '{name}' has no actuated joints {unknown}")
+        if len(joints) == 0:
+            return
+
+        index = [model.get_actuated_joint_index(j) for j in joints]
+        states = self.get_model_states(name, time_deriv)[index, :]
+        if not isinstance(values, (cs.SX, cs.MX)):
+            values = cs.DM(values)
+        if values.numel() == 1:
+            values = values * cs.DM.ones(*states.shape)
+        elif values.shape == (states.shape[0], 1):
+            values = cs.repmat(values, 1, states.shape[1])
+        if values.shape != states.shape:
+            raise ValueError(
+                f"values for joints {joints} must be a scalar, of size {states.shape[0]}, "
+                f"or of shape {states.shape}, got {values.shape}"
+            )
+        n = f"__{name}_fix_joints_{time_deriv}__"
+        self.add_equality_constraint(n, lhs=states, rhs=values)
 
     #
     # Main build method

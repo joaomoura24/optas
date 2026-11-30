@@ -118,6 +118,9 @@ class Model:
         ## Number of time steps
         self.T = T
 
+        ## When True, the variables are treated as discrete variables.
+        self.is_discrete = False
+
     def get_name(self) -> str:
         """! Return the name of the model.
 
@@ -135,28 +138,6 @@ class Model:
             time_deriv in self.time_derivs
         ), f"Given time derivative time_deriv={time_deriv} is not recognized, only allowed {self.time_derivs}"
         return self.name + "/" + "d" * time_deriv + self.symbol
-
-    def state_parameter_name(self, time_deriv: int) -> str:
-        """! Return the parameter name.
-
-        @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.)
-        @return The parameter name in the form {name}/{d}{symbol}/p, where "name" is the model name, d is a string given by 'd'*time_deriv, and symbol is the symbol for the model parameters.
-        """
-        assert (
-            time_deriv in self.time_derivs
-        ), f"Given time derivative time_deriv={time_deriv} is not recognized, only allowed {self.time_derivs}"
-        return self.name + "/" + "d" * time_deriv + self.symbol + "/" + "p"
-
-    def state_optimized_name(self, time_deriv: int) -> str:
-        """! Return the sate optimized name.
-
-        @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.)
-        @return The parameter name in the form {name}/{d}{symbol_param}/x, where "name" is the model name, d is a string given by 'd'*time_deriv, and symbol_param is the symbol for the model parameters.
-        """
-        assert (
-            time_deriv in self.time_derivs
-        ), f"Given time derivative time_deriv={time_deriv} is not recognized, only allowed {self.time_derivs}"
-        return self.name + "/" + "d" * time_deriv + self.symbol + "/" + "x"
 
     def get_limits(self, time_deriv: int) -> Tuple[ArrayType]:
         """! Return the model limits.
@@ -240,7 +221,6 @@ class RobotModel(Model):
         time_derivs: List[int] = [0],
         qddlim: Union[None, ArrayType] = None,
         T: Union[None, int] = None,
-        param_joints: List[str] = [],
     ):
         """! Initializer for the robot model class.
 
@@ -253,7 +233,6 @@ class RobotModel(Model):
         @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
         @param qddlim Optionally specify limits on the joint acceleration.
         @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
-        @param param_joints A list of joints that are considered parameters.
         """
 
         # If xacro is passed then convert to urdf string
@@ -294,13 +273,11 @@ class RobotModel(Model):
 
         # Setup joint limits, joint position/velocity limits
 
-        ## List of parameterized joints.
-        self.param_joints = param_joints
         dlim = {
-            0: (self.lower_optimized_joint_limits, self.upper_optimized_joint_limits),
+            0: (self.lower_actuated_joint_limits, self.upper_actuated_joint_limits),
             1: (
-                -self.velocity_optimized_joint_limits,
-                self.velocity_optimized_joint_limits,
+                -self.velocity_actuated_joint_limits,
+                self.velocity_actuated_joint_limits,
             ),
         }
 
@@ -354,86 +331,12 @@ class RobotModel(Model):
         return [jnt.name for jnt in self.urdf.joints if jnt.type != "fixed"]
 
     @property
-    def parameter_joint_names(self) -> List[str]:
-        """! Property that gives the names of the parameterized joints.
-
-        @return List of the parameterized joint names.
-        """
-        return [
-            joint for joint in self.actuated_joint_names if joint in self.param_joints
-        ]
-
-    @property
-    def optimized_joint_indexes(self) -> List[int]:
-        """! Property that gives the indexes of the optimized joints.
-
-        @return List of the optimized joint indexes.
-        """
-        return [
-            self.get_actuated_joint_index(joint) for joint in self.optimized_joint_names
-        ]
-
-    @property
-    def optimized_joint_names(self) -> List[str]:
-        """! Property that gives the names of the optimized joints names.
-
-        @return List of the optimized joint names.
-        """
-        return [
-            joint
-            for joint in self.actuated_joint_names
-            if joint not in self.parameter_joint_names
-        ]
-
-    @property
-    def parameter_joint_indexes(self) -> List[int]:
-        """! Property that gives the indexes of the parameterized joints.
-
-        @return List of the parameterized joint indexes.
-        """
-        return [
-            self.get_actuated_joint_index(joint) for joint in self.parameter_joint_names
-        ]
-
-    def extract_parameter_dimensions(self, values: ArrayType) -> ArrayType:
-        """! Return the elements that correspond to the model dimensions.
-
-        @param values The values to extract elements from.
-        @return A sub-array of the given values corresponding to the model parameterized dimension.
-        """
-        return values[self.parameter_joint_indexes, :]
-
-    def extract_optimized_dimensions(self, values: ArrayType) -> ArrayType:
-        """! Return the elements that correspond to the model optimized dimensions.
-
-        @param values The values to extract elements from.
-        @return A sub-array of the given values corresponding to the model optimized dimensions.
-        """
-        return values[self.optimized_joint_indexes, :]
-
-    @property
     def ndof(self) -> int:
         """! Number of degrees of freedom.
 
         @return The number of degrees of freedom for the robot.
         """
         return len(self.actuated_joint_names)
-
-    @property
-    def num_opt_joints(self) -> int:
-        """! Number of optimized joints.
-
-        @return The number of optimized joints.
-        """
-        return len(self.optimized_joint_names)
-
-    @property
-    def num_param_joints(self) -> int:
-        """! Number of parameterized joints.
-
-        @return The number of parameterized joints.
-        """
-        return len(self.parameter_joint_names)
 
     def get_joint_lower_limit(self, joint: Joint) -> float:
         """! Return the lower limit for a given joint.
@@ -504,48 +407,6 @@ class RobotModel(Model):
                 self.get_velocity_joint_limit(jnt)
                 for jnt in self.urdf.joints
                 if jnt.type != "fixed"
-            ]
-        )
-
-    @property
-    def lower_optimized_joint_limits(self) -> cs.DM:
-        """! Property that defines the lower optimized joint limits.
-
-        @return The lower joint position limits.
-        """
-        return cs.DM(
-            [
-                self.get_joint_lower_limit(jnt)
-                for jnt in self.urdf.joints
-                if jnt.name in self.optimized_joint_names
-            ]
-        )
-
-    @property
-    def upper_optimized_joint_limits(self) -> cs.DM:
-        """! Property that defines the upper optimized joint limits.
-
-        @return The upper joint position limits.
-        """
-        return cs.DM(
-            [
-                self.get_joint_upper_limit(jnt)
-                for jnt in self.urdf.joints
-                if jnt.name in self.optimized_joint_names
-            ]
-        )
-
-    @property
-    def velocity_optimized_joint_limits(self) -> cs.DM:
-        """! Property that defines the velocity limits for the optimized joints.
-
-        @return The joint velocity limits.
-        """
-        return cs.DM(
-            [
-                self.get_velocity_joint_limit(jnt)
-                for jnt in self.urdf.joints
-                if jnt.name in self.optimized_joint_names
             ]
         )
 

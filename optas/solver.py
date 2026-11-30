@@ -5,7 +5,6 @@ import casadi as cs
 from dataclasses import dataclass
 from scipy.interpolate import interp1d
 from .optimization import Optimization
-from .models import RobotModel
 from .spatialmath import ArrayType, CasADiArrayType
 from typing import Dict, Tuple, List, Optional
 
@@ -211,31 +210,9 @@ class CasADiSolver:
         @return A dictionary containing the solution.
         """
         solution = _unpack(self._solve(), self._x_layout)
-        p_dict = None  # parameter dictionary, only built if a model needs it
 
         if self._error_on_fail and (not self.did_solve()):
             raise RuntimeError("Solver failed!")
-
-        # Add full model state to the solution dictionary
-        for model in self.opt.models:
-            for d in model.time_derivs:
-                n_s = model.state_name(d)
-                n_s_x = model.state_optimized_name(d)
-                if isinstance(model, RobotModel):
-                    if model.num_param_joints > 0:
-                        n_s_p = model.state_parameter_name(d)
-                        t = solution[n_s_x].shape[1]
-                        solution[n_s] = cs.DM.zeros(model.dim, t)
-                        solution[n_s][model.optimized_joint_indexes, :] = solution[
-                            n_s_x
-                        ]
-                        if p_dict is None:
-                            p_dict = _unpack(self._p, self._p_layout)
-                        solution[n_s][model.parameter_joint_indexes, :] = p_dict[n_s_p]
-                    else:
-                        solution[n_s] = solution[n_s_x]
-                else:
-                    solution[n_s] = solution[n_s_x]
 
         return solution
 
