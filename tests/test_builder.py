@@ -4,6 +4,11 @@ import pytest
 import pathlib
 
 
+def nrows(builder):
+    """Number of constraint rows (one per element of each constraint)."""
+    return sum(e.numel() for _, e, _ in builder._constraint_rows.values())
+
+
 class Test_OptimizationBuilder:
     def test_init_null_input(self):
         with pytest.raises(TypeError):
@@ -26,15 +31,12 @@ class Test_OptimizationBuilder:
             "_decision_variables": 30,
             "_parameters": 0,
             "_cost_terms": 0,
-            "_lin_eq_constraints": 0,
-            "_lin_ineq_constraints": 0,
-            "_ineq_constraints": 0,
-            "_eq_constraints": 0,
         }
 
         for label, expected_numel in map_sx_container_label_to_expected_numel.items():
             sx_container = getattr(builder, label)
             assert sx_container.numel() == expected_numel
+        assert nrows(builder) == 0
 
     def test_get_model_names(self):
         T = 10
@@ -145,42 +147,6 @@ class Test_OptimizationBuilder:
         assert isinstance(p, optas.SX)
         assert optas.vec(p).shape[0] == 10
 
-    def test_is_linear_in_x(self):
-        T = 10
-        task_model = optas.TaskModel("test", 3)
-        builder = optas.OptimizationBuilder(T, tasks=task_model)
-        x = builder._x()
-        y = 2.0 * x
-        assert builder._is_linear_in_x(y) == True
-
-    def test_cost(self):
-        T = 10
-        task_model = optas.TaskModel("test", 3)
-        builder = optas.OptimizationBuilder(T, tasks=task_model)
-        states = builder.get_model_states("test")
-        builder.add_cost_term("test_cost", optas.sumsqr(states))
-        cost = builder._cost()
-        assert isinstance(cost, optas.SX)
-        assert cost.shape[0] == 1
-        assert cost.shape[1] == 1
-
-    def test_is_cost_quadratic(self):
-        T = 10
-        task_model = optas.TaskModel("test", 3)
-        builder = optas.OptimizationBuilder(T, tasks=task_model)
-        states = builder.get_model_states("test")
-        builder.add_cost_term("test_cost", optas.sumsqr(states))
-
-        assert builder.is_cost_quadratic() == True
-
-        T = 10
-        task_model = optas.TaskModel("test", 3)
-        builder = optas.OptimizationBuilder(T, tasks=task_model)
-        states = builder.get_model_states("test")
-        builder.add_cost_term("test_cost", optas.cos(optas.sumsqr(states)))
-
-        assert builder.is_cost_quadratic() == False
-
     # methods: add_decision_variables, add_parameters, and
     # add_cost_term already tested in methods above.
 
@@ -194,8 +160,10 @@ class Test_OptimizationBuilder:
         g_nlin = optas.cos(states[0]) + 1.0
         builder.add_geq_inequality_constraint("test_con2", g_nlin)
 
-        assert builder._lin_ineq_constraints.numel() == 30
-        assert builder._ineq_constraints.numel() == 1
+        assert nrows(builder) == 31
+        lo, g, up = builder._constraint_rows["test_con1"]
+        assert lo == 0.0 and up == optas.inf  # g = states - 2 >= 0
+        assert optas.is_equal(g, g_lin, 2)
 
     def test_add_leq_inequality_constraint(self):
         T = 10
@@ -207,8 +175,10 @@ class Test_OptimizationBuilder:
         g_nlin = optas.cos(states[0]) + 1.0
         builder.add_leq_inequality_constraint("test_con2", g_nlin)
 
-        assert builder._lin_ineq_constraints.numel() == 30
-        assert builder._ineq_constraints.numel() == 1
+        assert nrows(builder) == 31
+        lo, g, up = builder._constraint_rows["test_con1"]
+        assert lo == 0.0 and up == optas.inf  # g = -(states - 2) >= 0
+        assert optas.is_equal(g, -g_lin, 2)
 
     def test_add_bound_inequality_constraint(self):
         T = 10
@@ -220,8 +190,17 @@ class Test_OptimizationBuilder:
         g_nlin = optas.cos(states[0]) + 1.0
         builder.add_bound_inequality_constraint("test_con2", 1.0, g_nlin, 10.0)
 
-        assert builder._lin_ineq_constraints.numel() == 2 * 30
-        assert builder._ineq_constraints.numel() == 2 * 1
+        # constant bounds: one row per element
+        assert nrows(builder) == 31
+        assert list(builder._constraint_rows) == ["test_con1", "test_con2"]
+
+        # bounds that depend on the decision variables: two rows per element
+        builder.add_bound_inequality_constraint("test_con3", states[0], g_nlin, 10.0)
+        assert list(builder._constraint_rows)[2:] == ["test_con3_l", "test_con3_r"]
+        assert nrows(builder) == 33
+
+        with pytest.raises(KeyError, match="already exists"):
+            builder.add_bound_inequality_constraint("test_con1", 0.0, g_lin, 1.0)
 
     def test_add_equality_constraint(self):
         T = 10
@@ -233,21 +212,25 @@ class Test_OptimizationBuilder:
         g_nlin = optas.cos(states[0]) + 1.0
         builder.add_equality_constraint("test_con2", g_nlin)
 
-        assert builder._lin_eq_constraints.numel() == 30
-        assert builder._eq_constraints.numel() == 1
+        assert nrows(builder) == 31
+        lo, _, up = builder._constraint_rows["test_con2"]
+        assert lo == 0.0 and up == 0.0
+
+        builder.add_equality_constraint("test_con3", g_lin, reduce_constraint=True)
+        assert nrows(builder) == 32
 
     def test_integrate_model_states(self):
         T = 10
         task_model = optas.TaskModel("test", 2, time_derivs=[0, 1])
         builder = optas.OptimizationBuilder(T, tasks=task_model)
         builder.integrate_model_states("test", 1, 1)
-        assert builder._lin_eq_constraints.numel() == 2 * (T - 1)
+        assert nrows(builder) == 2 * (T - 1)
 
         T = 10
         task_model = optas.TaskModel("test", 2, time_derivs=[0, 1])
         builder = optas.OptimizationBuilder(T, tasks=task_model, derivs_align=True)
         builder.integrate_model_states("test", 1, 1)
-        assert builder._lin_eq_constraints.numel() == 2 * (T - 1)
+        assert nrows(builder) == 2 * (T - 1)
 
     @pytest.mark.parametrize("derivs_align", [False, True])
     def test_model_T(self, derivs_align):
@@ -266,7 +249,7 @@ class Test_OptimizationBuilder:
         dT = 0 if derivs_align else 1
         assert builder.get_model_states("quick", time_deriv=1).shape == (2, 4 - dT)
         builder.integrate_model_states("quick", 1, 0.1)
-        assert builder._lin_eq_constraints.numel() == 2 * 3
+        assert nrows(builder) == 2 * 3
 
     def test_enforce_model_limits(self):
         cwd = pathlib.Path(
@@ -281,7 +264,7 @@ class Test_OptimizationBuilder:
         T = 10
         builder = optas.OptimizationBuilder(T, robots=model)
         builder.enforce_model_limits(name)
-        assert builder._lin_ineq_constraints.numel() == 60
+        assert nrows(builder) == 30  # one row per element, with both bounds
 
         # limits given as lists, one row per element with the given bounds
         builder = optas.OptimizationBuilder(T, robots=model)
@@ -302,7 +285,7 @@ class Test_OptimizationBuilder:
         T = 10
         builder = optas.OptimizationBuilder(T, robots=model)
         builder.fix_configuration(name)
-        assert builder._lin_eq_constraints.numel() == 3
+        assert nrows(builder) == 3
 
     def test_fix_joints(self):
         urdf_path = os.path.join(pathlib.Path(__file__).parent, "tester_robot.urdf")
@@ -314,7 +297,7 @@ class Test_OptimizationBuilder:
         q_frozen = builder.add_parameter("q_frozen", 2)
         builder.fix_joints(name, ["joint2", "joint0"], q_frozen)
         builder.fix_joints(name, ["joint1"], 0.0, time_deriv=1)
-        assert builder._lin_eq_constraints.numel() == 2 * T + (T - 1)
+        assert nrows(builder) == 2 * T + (T - 1)
 
         # joint1 moves to its goal, the fixed joints stay at the parameter values
         Q = builder.get_model_states(name)
@@ -340,7 +323,7 @@ class Test_OptimizationBuilder:
         model = optas.RobotModel(urdf_filename=urdf_path)
         builder = optas.OptimizationBuilder(3, robots=model)
         builder.fix_joints(model.get_name(), ["joint0", "joint1"], values)
-        assert builder._lin_eq_constraints.numel() == 6
+        assert nrows(builder) == 6
 
     def test_fix_joints_errors(self):
         urdf_path = os.path.join(pathlib.Path(__file__).parent, "tester_robot.urdf")
@@ -355,7 +338,7 @@ class Test_OptimizationBuilder:
         with pytest.raises(ValueError, match="not a robot model"):
             builder.fix_joints("task", ["joint0"], 0.0)
         builder.fix_joints(name, [], 0.0)  # nothing to fix
-        assert builder._lin_eq_constraints.numel() == 0
+        assert nrows(builder) == 0
 
     def test_build_QuadraticCostUnconstrained(self):
         T = 10
@@ -366,7 +349,6 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == True
         assert opt.ncon == 0
-        assert opt.ng + opt.nh == 0
 
     def test_build_QuadraticCostLinearConstraints(self):
         T = 10
@@ -378,7 +360,6 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == True
         assert opt.ncon == 20  # one row per bounded element
-        assert opt.ng + opt.nh == 0
 
     def test_build_QuadraticCostNonlinearConstraints(self):
         T = 10
@@ -391,7 +372,6 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == True
         assert opt.ncon == 21
-        assert opt.ng + opt.nh == 1
 
     def test_build_NonlinearCostUnconstrained(self):
         T = 10
@@ -403,7 +383,6 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == False
         assert opt.ncon == 0
-        assert opt.ng + opt.nh == 0
 
     def test_build_NonlinearCostLinearConstraints(self):
         T = 10
@@ -416,7 +395,6 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == False
         assert opt.ncon == 20  # one row per bounded element
-        assert opt.ng + opt.nh == 0
 
     def test_build_NonlinearCostNonlinearConstraints(self):
         T = 10
@@ -430,4 +408,3 @@ class Test_OptimizationBuilder:
         opt = builder.build()
         assert opt.quadratic_cost == False
         assert opt.ncon == 21
-        assert opt.ng + opt.nh == 1

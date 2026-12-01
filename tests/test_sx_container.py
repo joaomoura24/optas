@@ -1,12 +1,7 @@
 import pytest
+import numpy as np
 import optas
 from optas.sx_container import SXContainer
-
-
-def test_add():
-    a = SXContainer({"xa": optas.SX.sym("xa"), "ya": optas.SX.sym("ya")})
-    b = SXContainer({"xb": optas.SX.sym("xb"), "yb": optas.SX.sym("yb")})
-    assert (a + b).numel() == 4
 
 
 def test_setitem():
@@ -34,23 +29,26 @@ def test_vec():
 
 
 def test_dict2vec_vec2dict():
-    a = SXContainer({"xa": optas.SX.sym("xa"), "ya": optas.SX.sym("ya")})
-    v = a.dict2vec(
-        {"xa": 1.0, "ya": 2.0, "z": 100.0}
-    )  # z should be ignored, i.e. no error thrown
+    a = SXContainer({"x": optas.SX.sym("x"), "A": optas.SX.sym("A", 2, 3)})
+    assert a.numel() == 7
+    A = np.arange(6.0).reshape(2, 3)
+    v = a.dict2vec({"x": 1.0, "A": A})
+    assert isinstance(v, np.ndarray) and v.shape == (7,)
+    assert np.array_equal(v, [1.0, 0.0, 3.0, 1.0, 4.0, 2.0, 5.0])  # column-major
     d = a.vec2dict(v)
-    assert len(d) == 2
-    assert "xa" in d
-    assert "ya" in d
-    assert d["xa"] == 1.0
-    assert d["ya"] == 2.0
+    assert list(d) == ["x", "A"]
+    assert isinstance(d["A"], optas.DM) and d["A"].shape == (2, 3)
+    assert float(d["x"]) == 1.0 and np.array_equal(d["A"].toarray(), A)
+    assert np.array_equal(a.dict2vec(a.vec2dict(optas.DM(v))), v)
 
+    # missing labels are zero; out is written in place
+    out = np.full(7, 9.0)
+    assert a.dict2vec({"x": 2.0}, out=out) is out
+    assert np.array_equal(out, [2.0] + [0.0] * 6)
 
-def test_zero():
-    a = SXContainer({"xa": optas.SX.sym("xa"), "ya": optas.SX.sym("ya")})
-    d = a.zero()
-    assert len(d) == 2
-    assert "xa" in d
-    assert "ya" in d
-    assert d["xa"].toarray().flatten()[0] == 0
-    assert d["ya"].toarray().flatten()[0] == 0
+    with pytest.raises(ValueError, match="unknown labels"):
+        a.dict2vec({"z": 1.0})
+    with pytest.raises(ValueError):
+        a.dict2vec({"A": np.ones(5)})  # wrong size
+    with pytest.raises(ValueError):
+        a.vec2dict(np.ones(6))

@@ -65,7 +65,7 @@ class OptimizationBuilder:
         is_unique_names = len(model_names) == len(set(model_names))
         assert is_unique_names, "each model should have a unique name"
 
-        # Setup containers for decision variables, parameters, cost terms, ineq/eq constraints
+        # Setup containers for decision variables, parameters, cost terms and constraints
 
         ## SXContainer containing decision variables.
         self._decision_variables = SXContainer()
@@ -76,20 +76,7 @@ class OptimizationBuilder:
         ## SXContainer containing the cost terms.
         self._cost_terms = SXContainer()
 
-        ## SXContainer containing the linear equality constraints.
-        self._lin_eq_constraints = SXContainer()
-
-        ## SXContainer containing the linear inequality constraints.
-        self._lin_ineq_constraints = SXContainer()
-
-        ## SXContainer containing the inequality constraints.
-        self._ineq_constraints = SXContainer()
-
-        ## SXContainer containing the equality constraints.
-        self._eq_constraints = SXContainer()
-
-        ## Every constraint as (lower, expression, upper), in the order added: one row
-        ## per equality and per bound constraint (see Optimization.specify_bounded_constraints).
+        ## Every constraint as (lower, expression, upper), in the order added (see Optimization).
         self._constraint_rows = {}
 
         # Setup decision variables and parameters
@@ -164,30 +151,8 @@ class OptimizationBuilder:
         """
         return self._parameters.vec()
 
-    def _is_linear_in_x(self, y: cs.SX) -> cs.DM:
-        """! Returns true DM(1) if y is a linear function of the decision variables, false DM(0) otherwise.
-
-        @param y Symbolic function of interest.
-        @return True if y is linear in x.
-        """
-        return cs.is_linear(y, self._x())
-
-    def _cost(self) -> CasADiArrayType:
-        """! Returns the cost function.
-
-        @return The symbolic cost function.
-        """
-        return cs.sum1(self._cost_terms.vec())
-
-    def is_cost_quadratic(self) -> cs.DM:
-        """! True DM(1) when cost function is quadratic in the decision variables, False DM(0) otherwise.
-
-        @return Truth value if the cost function is quadratic or not.
-        """
-        return cs.is_quadratic(self._cost(), self._x())
-
     #
-    # Upate optimization problem
+    # Update optimization problem
     #
 
     def add_decision_variables(
@@ -257,12 +222,7 @@ class OptimizationBuilder:
         """
         if rhs is None:
             rhs = cs.DM.zeros(*lhs.shape)
-        diff = rhs - lhs  # diff >= 0
-        if self._is_linear_in_x(diff):
-            self._lin_ineq_constraints[name] = diff
-        else:
-            self._ineq_constraints[name] = diff
-        self._constraint_rows[name] = (0.0, diff, cs.inf)
+        self._add_constraint_rows(name, 0.0, rhs - lhs, cs.inf)  # rhs - lhs >= 0
 
     @arrayify_args
     def add_bound_inequality_constraint(
@@ -279,13 +239,13 @@ class OptimizationBuilder:
         @param mid Middle part of the inequality constraint.
         @param rhs Right-hand side for the inequality constraint.
         """
-        self.add_leq_inequality_constraint(name + "_l", lhs, mid)
-        self.add_leq_inequality_constraint(name + "_r", mid, rhs)
         x = self._x()
-        if not (cs.depends_on(lhs, x) or cs.depends_on(rhs, x)):
-            # One row lhs <= mid <= rhs instead of two (bounds may depend on parameters)
-            del self._constraint_rows[name + "_l"], self._constraint_rows[name + "_r"]
-            self._constraint_rows[name] = (lhs, mid, rhs)
+        if cs.depends_on(lhs, x) or cs.depends_on(rhs, x):
+            self.add_leq_inequality_constraint(name + "_l", lhs, mid)
+            self.add_leq_inequality_constraint(name + "_r", mid, rhs)
+        else:
+            # One row lhs <= mid <= rhs (the bounds may depend on parameters)
+            self._add_constraint_rows(name, lhs, mid, rhs)
 
     @arrayify_args
     def add_equality_constraint(
@@ -300,18 +260,20 @@ class OptimizationBuilder:
         @param name Name for the constraint.
         @param lhs Left-hand side for the inequality constraint.
         @param rhs Right-hand side for the inequality constraint. If None, then it is replaced with the zero array with the same shape as lhs.
-        @param reduce_constraint When True, the constraints are specified by ||lhs - rhs||^2 = 0. This has the effect of reducing the number of equality constraints in the problem. However, if the constraints are linear they will be treated as nonlinear. Default is False.
+        @param reduce_constraint When True, the constraints are specified by ||lhs - rhs||^2 = 0. This reduces the number of equality constraints to one, but a linear constraint becomes quadratic (and its gradient vanishes at the solution, which some solvers handle poorly). Default is False.
         """
         if rhs is None:
             rhs = cs.DM.zeros(*lhs.shape)
         diff = rhs - lhs  # diff == 0
         if reduce_constraint:
             diff = cs.sumsqr(diff)
-        if self._is_linear_in_x(diff):
-            self._lin_eq_constraints[name] = diff
-        else:
-            self._eq_constraints[name] = diff
-        self._constraint_rows[name] = (0.0, diff, 0.0)
+        self._add_constraint_rows(name, 0.0, diff, 0.0)
+
+    def _add_constraint_rows(self, name: str, lower, expression, upper) -> None:
+        """! Add the constraint lower <= expression <= upper (one row per element)."""
+        if name in self._constraint_rows:
+            raise KeyError(f"'{name}' already exists")
+        self._constraint_rows[name] = (lower, expression, upper)
 
     #
     # Common constraints
@@ -507,16 +469,10 @@ class OptimizationBuilder:
     def build(self) -> Optimization:
         """! Build the optimization problem."""
 
-        opt = Optimization(
+        return Optimization(
             self._decision_variables,
             self._parameters,
             self._cost_terms,
-            self._lin_eq_constraints,
-            self._lin_ineq_constraints,
-            self._eq_constraints,
-            self._ineq_constraints,
             self._constraint_rows,
+            self._models,
         )
-        opt.set_models(self._models)
-
-        return opt
