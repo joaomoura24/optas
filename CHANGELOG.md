@@ -4,6 +4,20 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 ## Unreleased
 
+### Packaging and CI
+
+- All metadata is in `pyproject.toml` (`setup.py` is removed, setuptools is no longer pinned). Python 3.12 or later, with tested minimum versions of numpy, scipy and casadi.
+- The required dependencies are numpy, scipy, casadi and urdf-parser-py. The visualizer (`vis` extra) and xacro (`xacro` extra) are optional and imported only when used; `all`, `example` and `test` extras group them.
+- One CI workflow runs black and the tests on Ubuntu 24.04; the docs deploy with the official GitHub Pages actions; Dependabot replaces the monthly submodule-update workflow. The code is formatted with black 26.
+- The README links, badges and install instructions (in a virtual environment) point to this repository.
+
+### Faster solves and code generation
+
+- `reset_parameters` and `reset_initial_seed` write into preallocated numpy buffers, statistics are fetched only when asked for, and the CasADi functions remove repeated subexpressions (`cse`). A KUKA differential-IK QP step (qpOASES) takes 135 us instead of 350 us.
+- Each equality and each bound constraint `lo <= expr <= up` is one constraint row (it was one row per side), with bounds that may depend on parameters; the bounds are re-evaluated only when those parameters change.
+- Any CasADi QP or NLP solver plugin can be used by name (e.g. `daqp`, `proxqp`, `highs`, `qrqp`), not only a fixed list.
+- `CasADiSolver.to_function(name, inputs, outputs)` returns a CasADi function from parameters to decision variables, and `generate(function, directory)` writes it as C and compiles a shared library for solvers that CasADi can generate code for (e.g. a KUKA QP with DAQP runs in 2.3 us).
+
 ### CasADi is the only solver back end
 
 - `CasADiSolver` is the only solver. `ScipyMinimizeSolver`, `OSQPSolver` and `CVXOPTSolver` are removed, along with the `solvers` extra. Use a CasADi plugin instead (see the README Solvers section), e.g. `setup("ipopt")` instead of scipy's SLSQP, and `setup("qpoases")` or `setup("daqp")` instead of OSQP/CVXOPT.
@@ -32,6 +46,10 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 ### Fixes
 
+- `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.
+- `Quaternion.getrotm` had wrong elements in its rotation matrix.
+- Solver options given to one `setup` call no longer leak into later solvers (mutable default argument).
+- The tests that failed in the original pass: state leaking between solver tests, an infeasible final-state constraint in the mixed-integer example, the `rnea` reference (now roboticstoolbox's `rne` instead of PyBullet), and the roboticstoolbox >= 1.5 API. The kinematics tests check relative poses, Jacobians (against finite differences), link axes and a non-planar robot (KUKA LWR).
 - `reset_initial_seed` and `reset_parameters` raise a `ValueError` on unknown labels (they were ignored, so a misspelt seed silently started from zero).
 - A model's own `T` (`TaskModel(..., T=n)`, `RobotModel(..., T=n)`) sets its number of time steps; the builder ignored it and used its own `T`. `integrate_model_states` follows the model's `T`.
 - `Quaternion.getrpy` gives a pitch of -pi/2 (it gave +pi/2) at gimbal lock with a negative pitch.
