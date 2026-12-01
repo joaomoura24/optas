@@ -2,19 +2,18 @@ import os
 import pathlib
 import optas
 import numpy as np
-from optas.templates import Manager
 
 cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
 
 
-class SimpleJointSpacePlanner(Manager):
+class SimpleJointSpacePlanner:
     def __init__(self, xacro_filename, ee_link, duration):
         self.duration = duration
         self.ee_link = ee_link
         self.xacro_filename = xacro_filename
-        super().__init__()
+        self.solver = self._setup_solver()
 
-    def setup_solver(self):
+    def _setup_solver(self):
         T = 20  # number of time steps
         dt = self.duration / float(T - 1)
 
@@ -76,9 +75,6 @@ class SimpleJointSpacePlanner(Manager):
         solver = optas.CasADiSolver(builder.build()).setup("ipopt")
         return solver
 
-    def is_ready(self):
-        return True
-
     def reset(self, qc, pg, og, qn):
         self.solver.reset_parameters(
             {
@@ -89,12 +85,8 @@ class SimpleJointSpacePlanner(Manager):
             }
         )
 
-    def get_target(self):
-        return self.solution
-
     def plan(self):
-        self.solve()
-        solution = self.get_target()
+        solution = self.solver.solve()
         plan = self.solver.interpolate(solution[f"{self.name}/q"], self.duration)
         return plan
 

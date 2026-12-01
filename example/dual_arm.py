@@ -5,14 +5,13 @@ import pathlib
 
 # OpTaS
 import optas
-from optas.templates import Manager
 
 kukal_base_position = [0.0, -0.25, 0.0]
 kukar_base_position = [0.0, 0.25, 0.0]
 
 
-class DualKukaPlanner(Manager):
-    def setup_solver(self):
+class DualKukaPlanner:
+    def __init__(self):
         # Parameters
         T = 50
         Tmax = 10.0
@@ -124,7 +123,7 @@ class DualKukaPlanner(Manager):
         self.kukar_name = kukar_name
         self.Tmax = Tmax
 
-        return solver
+        self.solver = solver
 
     def _setup_kuka_model(self, name, base_position):
         cwd = pathlib.Path(
@@ -141,9 +140,6 @@ class DualKukaPlanner(Manager):
 
         return model
 
-    def is_ready(self):
-        return True
-
     def reset(self, qcl, qcr):
         # Set parameters
         self.solver.reset_parameters(
@@ -153,12 +149,8 @@ class DualKukaPlanner(Manager):
             }
         )
 
-    def get_target(self):
-        return self.solution
-
     def plan(self):
-        self.solve()
-        solution = self.get_target()
+        solution = self.solver.solve()
 
         # Interpolate
         planl = self.solver.interpolate(solution[f"{self.kukal_name}/q"], self.Tmax)

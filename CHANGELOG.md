@@ -43,11 +43,15 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `get_global_link_geometric_jacobian_function` honours `numpy_output`; `RobotModel` accepts `qddlim` as a numpy array; a wrong input shape to a batched (`n > 1`) function gives its error message instead of an `AttributeError`.
 - `enforce_model_limits` no longer takes `safe_frac`: pass `lo` and `up`, or change the limits in the URDF.
 
+- `optas.templates` (`Manager`, `ROSManager`, `ROSController`, `ROSPlanner`) is removed: the ROS classes did not work (undefined names in `ROSPlanner.plan` and the ROS 1 publisher), and `Manager` only wrapped `solver.solve()`. PyYAML is no longer a dependency.
+- `OptimizationBuilder.initial_configuration` is removed; use `fix_configuration`, which is the same at `t=0` (its default).
+
 ### Examples
 
 - The ICRA 2023 paper experiments (`example/experiment1.py`, `experiment2.py`) and their EXOTica files are removed.
 - The examples use CasADi solvers only. `pushing.py` had the pusher angle bounds swapped and the wrong sign on the normal force; both are fixed.
 - `torque_control_example.py` and `pybullet_api.py` are removed: the torque control example needed a physics simulator, and OpTaS focuses on robot motion. `simple_joint_space_planner.py` takes the robot from a xacro file, and `TrackingBall.py` (which was the script twice) shows its plot after the visualizer stops.
+- `simple_joint_space_planner.py`, `dual_arm.py` and `figure_eight_plan.py` are plain classes instead of `Manager` subclasses.
 - `pushing.py`: the controls have `T - 1` columns, as their model says.
 - `figure_eight_plan_6dof.py` uses `fix_joints`, and the examples use the new variable names (the old seeds, e.g. `{name}/q/x` in `figure_eight_plan.py`, `planar_ik.py`, `planar_idk.py` and `pushing.py`, no longer matched).
 - The nextage and r2d2 meshes are STL instead of COLLADA (DAE), so pycollada is not needed; their colours are URDF materials.

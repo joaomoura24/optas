@@ -289,21 +289,6 @@ class Test_OptimizationBuilder:
         lo, _, up = builder._constraint_rows[f"__{name}_model_limit_0__"]
         assert lo.shape == (3, 1) and float(up[0]) == 0.5
 
-    def test_initial_configuration(self):
-        cwd = pathlib.Path(
-            __file__
-        ).parent.resolve()  # path to current working directory
-        urdf_filename = "tester_robot.urdf"
-        urdf_path = os.path.join(cwd, urdf_filename)
-
-        model = optas.RobotModel(urdf_filename=urdf_path)
-        name = model.get_name()
-
-        T = 10
-        builder = optas.OptimizationBuilder(T, robots=model)
-        builder.initial_configuration(name)
-        assert builder._lin_eq_constraints.numel() == 3
-
     def test_fix_configuration(self):
         cwd = pathlib.Path(
             __file__

@@ -43,8 +43,8 @@ class Planner:
         builder.fix_joints(self.kuka_name, ["lwr_arm_0_joint"], qc[0])
 
         # Constraint: initial configuration
-        builder.initial_configuration(self.kuka_name, qc)
-        builder.initial_configuration(
+        builder.fix_configuration(self.kuka_name, qc)
+        builder.fix_configuration(
             self.kuka_name, time_deriv=1
         )  # initial joint vel is zero
 
