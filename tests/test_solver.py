@@ -88,11 +88,11 @@ def test_reset_layout():
         {"b": 7.0},  # missing labels are zero
     ]:
         solver.reset_parameters(p)
-        assert isclose(solver.p.toarray(), opt.parameters.dict2vec(p).toarray())
+        assert isclose(solver.p.toarray().flatten(), opt.parameters.dict2vec(p))
         x0 = {"X": p.get("A", 0 * A_val)}
         solver.reset_initial_seed(x0)
         assert isclose(
-            solver.x0.toarray(), opt.decision_variables.dict2vec(x0).toarray()
+            solver.x0.toarray().flatten(), opt.decision_variables.dict2vec(x0)
         )
 
     with pytest.raises(ValueError):

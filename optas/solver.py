@@ -12,33 +12,6 @@ from typing import Dict, Tuple, List, Optional
 # Helpers
 
 
-def _pack(buf: np.ndarray, layout: Dict, values: Dict[str, ArrayType]) -> None:
-    """! Write values into buf in place, with the layout of an SXContainer.
-
-    Labels missing from values are zero; unknown labels raise a ValueError.
-    """
-    unknown = [label for label in values if label not in layout]
-    if unknown:
-        raise ValueError(f"unknown labels {unknown}, expected some of {list(layout)}")
-    buf[:] = 0.0
-    for label, value in values.items():
-        sl, shape = layout[label]
-        v = np.asarray(value, dtype=float).ravel(order="F")
-        if v.size != sl.stop - sl.start:
-            raise ValueError(f"'{label}' has {v.size} elements, expected shape {shape}")
-        buf[sl] = v
-
-
-def _unpack(vec: ArrayType, layout: Dict) -> Dict[str, cs.DM]:
-    """! Split vec into a dictionary, with the layout of an SXContainer."""
-    vec = cs.vec(vec if isinstance(vec, cs.DM) else cs.DM(vec))
-    offsets = [sl.start for sl, _ in layout.values()] + [vec.numel()]
-    out = {}
-    for (label, (_, shape)), v in zip(layout.items(), cs.vertsplit(vec, offsets)):
-        out[label] = v if shape[1] == 1 else cs.reshape(v, *shape)
-    return out
-
-
 @dataclass
 class ViolatedConstraint:
     """! A constraint lower <= value <= upper that is violated (see CasADiSolver.violated_constraints).
@@ -78,10 +51,6 @@ class CasADiSolver:
 
         ## Instance of the optimization problem.
         self.opt = optimization
-
-        # Slice and shape of every decision variable and parameter, computed once
-        self._x_layout = optimization.decision_variables.layout()
-        self._p_layout = optimization.parameters.layout()
 
         # Initial seed and parameter vectors, written in place on every reset
         self._x0 = np.zeros(optimization.nx)
@@ -176,14 +145,14 @@ class CasADiSolver:
 
         @param x0 The initial seed, {label: value}; missing labels are zero, unknown labels raise a ValueError.
         """
-        _pack(self._x0, self._x_layout, x0)
+        self.opt.decision_variables.dict2vec(x0, out=self._x0)
 
     def reset_parameters(self, p: Dict[str, ArrayType]) -> None:
         """! Reset the parameters for the optimization problem.
 
         @param p The parameters, {label: value}; missing labels are zero, unknown labels raise a ValueError.
         """
-        _pack(self._p, self._p_layout, p)
+        self.opt.parameters.dict2vec(p, out=self._p)
         index = self._bounds_p_index
         if index.size > 0:
             if not np.array_equal(self._p[index], self._bounds_p):
@@ -208,7 +177,7 @@ class CasADiSolver:
 
         @return A dictionary containing the solution.
         """
-        solution = _unpack(self._solve(), self._x_layout)
+        solution = self.opt.decision_variables.vec2dict(self._solve())
 
         if self._error_on_fail and (not self.did_solve()):
             raise RuntimeError("Solver failed!")
@@ -243,13 +212,10 @@ class CasADiSolver:
         self, x: Dict[str, ArrayType], p: Optional[Dict[str, ArrayType]]
     ) -> Tuple[np.ndarray, np.ndarray]:
         """! Vectorize x and p (when p is None, the parameters set by reset_parameters)."""
-        xv = np.zeros(self.opt.nx)
-        _pack(xv, self._x_layout, x)
+        xv = self.opt.decision_variables.dict2vec(x)
         if p is None:
             return xv, self._p
-        pv = np.zeros(self.opt.np)
-        _pack(pv, self._p_layout, p)
-        return xv, pv
+        return xv, self.opt.parameters.dict2vec(p)
 
     def violated_constraints(
         self,
@@ -349,22 +315,22 @@ class CasADiSolver:
         @param outputs Decision variable labels to return, in order. Default: all decision variables.
         @return CasADi function whose inputs and outputs are named after the labels.
         """
-        inputs = list(self._p_layout) if inputs is None else list(inputs)
-        outputs = list(self._x_layout) if outputs is None else list(outputs)
-        args = {label: cs.MX.sym(label, *self._p_layout[label][1]) for label in inputs}
+        x_layout = self.opt.decision_variables.layout()
+        p_layout = self.opt.parameters.layout()
+        inputs = list(p_layout) if inputs is None else list(inputs)
+        outputs = list(x_layout) if outputs is None else list(outputs)
+        args = {label: cs.MX.sym(label, *p_layout[label][1]) for label in inputs}
         p = cs.vertcat(
             *[
                 cs.vec(args[label]) if label in args else cs.DM(self._p[sl])
-                for label, (sl, _) in self._p_layout.items()
+                for label, (sl, _) in p_layout.items()
             ]
         )
         solver_input = {"x0": self._x0, "p": p}
         if self.opt.ncon > 0:
             solver_input["lbg"], solver_input["ubg"] = self._bounds(p)
         x = self._solver(**solver_input)["x"]
-        res = [
-            cs.reshape(x[self._x_layout[l][0]], *self._x_layout[l][1]) for l in outputs
-        ]
+        res = [cs.reshape(x[x_layout[l][0]], *x_layout[l][1]) for l in outputs]
         return cs.Function(name, list(args.values()), res, inputs, outputs)
 
     def generate(
