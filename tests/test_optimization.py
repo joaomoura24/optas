@@ -9,8 +9,13 @@ NUM_RANDOM = 100
 #
 
 
+def to_numpy(A):
+    # numpy functions on casadi DM give a casadi FutureWarning, so convert first
+    return A.toarray() if isinstance(A, optas.DM) else A
+
+
 def isclose(A: np.ndarray, B: np.ndarray):
-    return np.isclose(A, B).all()
+    return np.isclose(to_numpy(A), to_numpy(B)).all()
 
 
 ###########################################################################

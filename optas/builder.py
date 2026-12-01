@@ -14,15 +14,15 @@ class OptimizationBuilder:
     def __init__(
         self,
         T: int,
-        robots: List[RobotModel] = [],
-        tasks: List[TaskModel] = [],
+        robots: Union[None, RobotModel, List[RobotModel]] = None,
+        tasks: Union[None, TaskModel, List[TaskModel]] = None,
         derivs_align: bool = False,
     ):
         """! OptimizationBuilder constructor.
 
         @param T Number of time steps for the trajectory.
-        @param robots A list of robot models.
-        @param tasks A list of task models.
+        @param robots A robot model or a list of robot models.
+        @param tasks A task model or a list of task models.
         @param derivs_align When true, the time derivatives align for each time step. Default is False.
         @return An instance of the OptimizationBuilder class.
         """
@@ -30,11 +30,13 @@ class OptimizationBuilder:
         # Input check
         assert T > 0, f"T must be strictly positive"
 
+        robots = [] if robots is None else robots
         if not isinstance(robots, list):
             robots = [robots]  # allow user to pass a single robot
 
+        tasks = [] if tasks is None else tasks
         if not isinstance(tasks, list):
-            tasks = [tasks]  # all user to pass a single task
+            tasks = [tasks]  # allow user to pass a single task
 
         # Class attributes
 

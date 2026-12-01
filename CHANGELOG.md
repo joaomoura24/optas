@@ -34,6 +34,10 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 - `reset_initial_seed` and `reset_parameters` raise a `ValueError` on unknown labels (they were ignored, so a misspelt seed silently started from zero).
 - A model's own `T` (`TaskModel(..., T=n)`, `RobotModel(..., T=n)`) sets its number of time steps; the builder ignored it and used its own `T`. `integrate_model_states` follows the model's `T`.
+- `Quaternion.getrpy` gives a pitch of -pi/2 (it gave +pi/2) at gimbal lock with a negative pitch.
+- `RobotModel` closes the URDF file after reading it (no ResourceWarning).
+- `time_derivs`, `dlim`, `robots` and `tasks` default to `None` instead of a list or dictionary shared between calls.
+- The 20 deprecated Jacobian aliases without `link` in their name (e.g. `get_geometric_jacobian`, `get_global_analytical_jacobian_function`) are removed; use the names with `link` (e.g. `get_link_geometric_jacobian`, `get_global_link_analytical_jacobian_function`).
 
 ### Examples
 

@@ -394,7 +394,9 @@ class Quaternion:
 
         sinp = 2.0 * (qw * qy - qz * qx)
 
-        pitch = cs.if_else(cs.fabs(sinp) >= 1.0, pi / 2.0, cs.asin(sinp))
+        pitch = cs.if_else(
+            cs.fabs(sinp) >= 1.0, cs.sign(sinp) * pi / 2.0, cs.asin(sinp)
+        )
 
         siny_cosp = 2.0 * (qw * qz + qx * qy)
         cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
