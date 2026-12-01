@@ -84,7 +84,7 @@ def test_reset_layout():
     A_val = np.arange(6.0).reshape(2, 3)  # column-major order matters
     for p in [
         {"A": A_val, "b": 7.0},
-        {"A": optas.DM(A_val), "b": [7.0], "unknown": 1.0},  # unknown is ignored
+        {"A": optas.DM(A_val), "b": [7.0]},
         {"b": 7.0},  # missing labels are zero
     ]:
         solver.reset_parameters(p)
@@ -97,6 +97,10 @@ def test_reset_layout():
 
     with pytest.raises(ValueError):
         solver.reset_parameters({"A": np.ones(5)})  # wrong size
+    with pytest.raises(ValueError, match="unknown labels"):
+        solver.reset_parameters({"b": 1.0, "unknown": 1.0})
+    with pytest.raises(ValueError, match="unknown labels"):
+        solver.reset_initial_seed({"X/x": np.ones(6)})
 
     solver.reset_parameters({"A": A_val, "b": 7.0})
     solution = solver.solve()

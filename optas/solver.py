@@ -15,19 +15,18 @@ from typing import Dict, Tuple, List, Optional
 def _pack(buf: np.ndarray, layout: Dict, values: Dict[str, ArrayType]) -> None:
     """! Write values into buf in place, with the layout of an SXContainer.
 
-    Labels missing from values are zero and unknown labels are ignored, as in
-    SXContainer.dict2vec.
+    Labels missing from values are zero; unknown labels raise a ValueError.
     """
+    unknown = [label for label in values if label not in layout]
+    if unknown:
+        raise ValueError(f"unknown labels {unknown}, expected some of {list(layout)}")
     buf[:] = 0.0
     for label, value in values.items():
-        if label in layout:
-            sl, shape = layout[label]
-            v = np.asarray(value, dtype=float).ravel(order="F")
-            if v.size != sl.stop - sl.start:
-                raise ValueError(
-                    f"'{label}' has {v.size} elements, expected shape {shape}"
-                )
-            buf[sl] = v
+        sl, shape = layout[label]
+        v = np.asarray(value, dtype=float).ravel(order="F")
+        if v.size != sl.stop - sl.start:
+            raise ValueError(f"'{label}' has {v.size} elements, expected shape {shape}")
+        buf[sl] = v
 
 
 def _unpack(vec: ArrayType, layout: Dict) -> Dict[str, cs.DM]:
@@ -175,14 +174,14 @@ class CasADiSolver:
     def reset_initial_seed(self, x0: Dict[str, ArrayType]) -> None:
         """! Reset initial seed for the optimization problem.
 
-        @param x0 The initial seed.
+        @param x0 The initial seed, {label: value}; missing labels are zero, unknown labels raise a ValueError.
         """
         _pack(self._x0, self._x_layout, x0)
 
     def reset_parameters(self, p: Dict[str, ArrayType]) -> None:
         """! Reset the parameters for the optimization problem.
 
-        @param p Specifies the parameters.
+        @param p The parameters, {label: value}; missing labels are zero, unknown labels raise a ValueError.
         """
         _pack(self._p, self._p_layout, p)
         index = self._bounds_p_index

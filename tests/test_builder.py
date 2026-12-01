@@ -249,6 +249,25 @@ class Test_OptimizationBuilder:
         builder.integrate_model_states("test", 1, 1)
         assert builder._lin_eq_constraints.numel() == 2 * (T - 1)
 
+    @pytest.mark.parametrize("derivs_align", [False, True])
+    def test_model_T(self, derivs_align):
+        # a model with its own T, e.g. controls with one column less than the states
+        T = 10
+        state = optas.TaskModel("state", 2, time_derivs=[0, 1])
+        control = optas.TaskModel("control", 3, symbol="u", T=T - 1)
+        builder = optas.OptimizationBuilder(
+            T, tasks=[state, control], derivs_align=derivs_align
+        )
+        assert builder.get_model_states("state").shape == (2, T)
+        assert builder.get_model_states("control").shape == (3, T - 1)
+
+        quick = optas.TaskModel("quick", 2, time_derivs=[0, 1], T=4)
+        builder = optas.OptimizationBuilder(T, tasks=quick, derivs_align=derivs_align)
+        dT = 0 if derivs_align else 1
+        assert builder.get_model_states("quick", time_deriv=1).shape == (2, 4 - dT)
+        builder.integrate_model_states("quick", 1, 0.1)
+        assert builder._lin_eq_constraints.numel() == 2 * 3
+
     def test_enforce_model_limits(self):
         cwd = pathlib.Path(
             __file__

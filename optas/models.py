@@ -95,7 +95,7 @@ class Model:
         @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
         @param symbol A short symbol to represent the model.
         @param dlim Limits on each time derivative, index should correspond to a time derivative (i.e. 0, 1, ...) and the value should be a tuple of two lists containing the lower and upper bounds.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
 
         @return An instance of the Model class.
         """
@@ -185,7 +185,7 @@ class TaskModel(Model):
         @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
         @param symbol A short symbol to represent the model.
         @param dlim Limits on each time derivative, index should correspond to a time derivative (i.e. 0, 1, ...) and the value should be a tuple of two lists containing the lower and upper bounds.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
         @param is_discrete When True, the variables are treated as discrete variables.
         """
 
@@ -232,7 +232,7 @@ class RobotModel(Model):
         @param name Name of the robot model.
         @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
         @param qddlim Optionally specify limits on the joint acceleration.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
         """
 
         # If xacro is passed then convert to urdf string
