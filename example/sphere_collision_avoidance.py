@@ -32,8 +32,8 @@ def main(vis=True):
         builder.add_equality_constraint("eff_pos", p, start_eff_position)
         builder.add_equality_constraint("eff_ori", z, z0)
 
-        builder.initial_configuration(name, time_deriv=1)
-        builder.initial_configuration(name, time_deriv=2)
+        builder.fix_configuration(name, time_deriv=1)
+        builder.fix_configuration(name, time_deriv=2)
 
         builder.add_cost_term("nominal", optas.sumsqr(q - qnom))
 
@@ -65,9 +65,9 @@ def main(vis=True):
     builder.integrate_model_states(name, 2, dt)  # acc->vel
     builder.integrate_model_states(name, 1, dt)  # vel->pos
 
-    builder.initial_configuration(name, init=q0)
-    builder.initial_configuration(name, time_deriv=1)
-    builder.initial_configuration(name, time_deriv=2)
+    builder.fix_configuration(name, config=q0)
+    builder.fix_configuration(name, time_deriv=1)
+    builder.fix_configuration(name, time_deriv=2)
 
     goal_eff_position = optas.DM([0.825, 0.35, 0.2])
     qf = builder.get_model_state(name, t=-1)

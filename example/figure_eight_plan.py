@@ -5,13 +5,12 @@ import pathlib
 
 # OpTaS
 import optas
-from optas.templates import Manager
 
 cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
 
 
-class Planner(Manager):
-    def setup_solver(self):
+class Planner:
+    def __init__(self):
         # Setup robot  ========================
 
         # Kuka LWR
@@ -107,10 +106,7 @@ class Planner(Manager):
         optimization = builder.build()
         solver = optas.CasADiSolver(optimization).setup("ipopt")
 
-        return solver
-
-    def is_ready(self):
-        return True
+        self.solver = solver
 
     def reset(self, qc):
         # Set parameters
@@ -120,14 +116,9 @@ class Planner(Manager):
         Q0 = optas.diag(qc) @ optas.DM.ones(self.kuka.ndof, self.T)
         self.solver.reset_initial_seed({f"{self.kuka_name}/q": Q0})
 
-    def get_target(self):
-        return self.solution
-
     def plan(self):
         # Solve problem
-        self.solve()
-
-        solution = self.get_target()
+        solution = self.solver.solve()
 
         # Interpolate
         plan = self.solver.interpolate(solution[f"{self.kuka_name}/q"], self.Tmax)

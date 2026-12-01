@@ -4,6 +4,20 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 ## Unreleased
 
+### Packaging and CI
+
+- All metadata is in `pyproject.toml` (`setup.py` is removed, setuptools is no longer pinned). Python 3.12 or later, with tested minimum versions of numpy, scipy and casadi.
+- The required dependencies are numpy, scipy, casadi and urdf-parser-py. The visualizer (`vis` extra) and xacro (`xacro` extra) are optional and imported only when used; `all`, `example` and `test` extras group them.
+- One CI workflow runs black and the tests on Ubuntu 24.04; the docs deploy with the official GitHub Pages actions; Dependabot replaces the monthly submodule-update workflow. The code is formatted with black 26.
+- The README links, badges and install instructions (in a virtual environment) point to this repository.
+
+### Faster solves and code generation
+
+- `reset_parameters` and `reset_initial_seed` write into preallocated numpy buffers, statistics are fetched only when asked for, and the CasADi functions remove repeated subexpressions (`cse`). A KUKA differential-IK QP step (qpOASES) takes 135 us instead of 350 us.
+- Each equality and each bound constraint `lo <= expr <= up` is one constraint row (it was one row per side), with bounds that may depend on parameters; the bounds are re-evaluated only when those parameters change.
+- Any CasADi QP or NLP solver plugin can be used by name (e.g. `daqp`, `proxqp`, `highs`, `qrqp`), not only a fixed list.
+- `CasADiSolver.to_function(name, inputs, outputs)` returns a CasADi function from parameters to decision variables, and `generate(function, directory)` writes it as C and compiles a shared library for solvers that CasADi can generate code for (e.g. a KUKA QP with DAQP runs in 2.3 us).
+
 ### CasADi is the only solver back end
 
 - `CasADiSolver` is the only solver. `ScipyMinimizeSolver`, `OSQPSolver` and `CVXOPTSolver` are removed, along with the `solvers` extra. Use a CasADi plugin instead (see the README Solvers section), e.g. `setup("ipopt")` instead of scipy's SLSQP, and `setup("qpoases")` or `setup("daqp")` instead of OSQP/CVXOPT.
@@ -32,6 +46,10 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 ### Fixes
 
+- `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.
+- `Quaternion.getrotm` had wrong elements in its rotation matrix.
+- Solver options given to one `setup` call no longer leak into later solvers (mutable default argument).
+- The tests that failed in the original pass: state leaking between solver tests, an infeasible final-state constraint in the mixed-integer example, the `rnea` reference (now roboticstoolbox's `rne` instead of PyBullet), and the roboticstoolbox >= 1.5 API. The kinematics tests check relative poses, Jacobians (against finite differences), link axes and a non-planar robot (KUKA LWR).
 - `reset_initial_seed` and `reset_parameters` raise a `ValueError` on unknown labels (they were ignored, so a misspelt seed silently started from zero).
 - A model's own `T` (`TaskModel(..., T=n)`, `RobotModel(..., T=n)`) sets its number of time steps; the builder ignored it and used its own `T`. `integrate_model_states` follows the model's `T`.
 - `Quaternion.getrpy` gives a pitch of -pi/2 (it gave +pi/2) at gimbal lock with a negative pitch.
@@ -39,11 +57,19 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `time_derivs`, `dlim`, `robots` and `tasks` default to `None` instead of a list or dictionary shared between calls.
 - The 20 deprecated Jacobian aliases without `link` in their name (e.g. `get_geometric_jacobian`, `get_global_analytical_jacobian_function`) are removed; use the names with `link` (e.g. `get_link_geometric_jacobian`, `get_global_link_analytical_jacobian_function`).
 
+- `get_random_joint_positions` with `xlim`/`ylim`/`zlim` works (it crashed with a `base_link` and ignored the limits without one; the root link is now the default base). Joints without position limits (e.g. continuous) are sampled in [-pi, pi] instead of [-1e9, 1e9].
+- `get_global_link_geometric_jacobian_function` honours `numpy_output`; `RobotModel` accepts `qddlim` as a numpy array; a wrong input shape to a batched (`n > 1`) function gives its error message instead of an `AttributeError`.
+- `enforce_model_limits` no longer takes `safe_frac`: pass `lo` and `up`, or change the limits in the URDF.
+
+- `optas.templates` (`Manager`, `ROSManager`, `ROSController`, `ROSPlanner`) is removed: the ROS classes did not work (undefined names in `ROSPlanner.plan` and the ROS 1 publisher), and `Manager` only wrapped `solver.solve()`. PyYAML is no longer a dependency.
+- `OptimizationBuilder.initial_configuration` is removed; use `fix_configuration`, which is the same at `t=0` (its default).
+
 ### Examples
 
 - The ICRA 2023 paper experiments (`example/experiment1.py`, `experiment2.py`) and their EXOTica files are removed.
 - The examples use CasADi solvers only. `pushing.py` had the pusher angle bounds swapped and the wrong sign on the normal force; both are fixed.
 - `torque_control_example.py` and `pybullet_api.py` are removed: the torque control example needed a physics simulator, and OpTaS focuses on robot motion. `simple_joint_space_planner.py` takes the robot from a xacro file, and `TrackingBall.py` (which was the script twice) shows its plot after the visualizer stops.
+- `simple_joint_space_planner.py`, `dual_arm.py` and `figure_eight_plan.py` are plain classes instead of `Manager` subclasses.
 - `pushing.py`: the controls have `T - 1` columns, as their model says.
 - `figure_eight_plan_6dof.py` uses `fix_joints`, and the examples use the new variable names (the old seeds, e.g. `{name}/q/x` in `figure_eight_plan.py`, `planar_ik.py`, `planar_idk.py` and `pushing.py`, no longer matched).
 - The nextage and r2d2 meshes are STL instead of COLLADA (DAE), so pycollada is not needed; their colours are URDF materials.

@@ -192,7 +192,7 @@ $ pip install 'pyoptas @ git+https://github.com/joaomoura24/optas.git'
 
 Note that `pip install pyoptas` installs the original upstream package from PyPI, not this version.
 
-The core install only needs CasADi, NumPy, SciPy, urdf-parser-py and PyYAML.
+The core install only needs CasADi, NumPy, SciPy and urdf-parser-py.
 Optional features are available as extras, e.g. `'pyoptas[vis,xacro] @ git+...'`:
 
 | Extra | Adds | Needed for |

@@ -283,20 +283,11 @@ class Test_OptimizationBuilder:
         builder.enforce_model_limits(name)
         assert builder._lin_ineq_constraints.numel() == 60
 
-    def test_initial_configuration(self):
-        cwd = pathlib.Path(
-            __file__
-        ).parent.resolve()  # path to current working directory
-        urdf_filename = "tester_robot.urdf"
-        urdf_path = os.path.join(cwd, urdf_filename)
-
-        model = optas.RobotModel(urdf_filename=urdf_path)
-        name = model.get_name()
-
-        T = 10
+        # limits given as lists, one row per element with the given bounds
         builder = optas.OptimizationBuilder(T, robots=model)
-        builder.initial_configuration(name)
-        assert builder._lin_eq_constraints.numel() == 3
+        builder.enforce_model_limits(name, lo=[-0.5, -0.5, 0.0], up=[0.5, 0.5, 0.5])
+        lo, _, up = builder._constraint_rows[f"__{name}_model_limit_0__"]
+        assert lo.shape == (3, 1) and float(up[0]) == 0.5
 
     def test_fix_configuration(self):
         cwd = pathlib.Path(
