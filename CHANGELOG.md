@@ -15,6 +15,7 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 - `reset_parameters` and `reset_initial_seed` write into preallocated numpy buffers, statistics are fetched only when asked for, and the CasADi functions remove repeated subexpressions (`cse`). A KUKA differential-IK QP step (qpOASES) takes 135 us instead of 350 us.
 - Each equality and each bound constraint `lo <= expr <= up` is one constraint row (it was one row per side), with bounds that may depend on parameters; the bounds are re-evaluated only when those parameters change.
+- The geometric Jacobian (and the Jacobians built on it) walks the chain of joints once, sharing it with the forward kinematics, instead of recomputing the kinematics for every joint: building a KUKA end-effector Jacobian takes 7 ms instead of 46 ms, with 293 instead of 810 operations.
 - Any CasADi QP or NLP solver plugin can be used by name (e.g. `daqp`, `proxqp`, `highs`, `qrqp`), not only a fixed list.
 - `CasADiSolver.to_function(name, inputs, outputs)` returns a CasADi function from parameters to decision variables, and `generate(function, directory)` writes it as C and compiles a shared library for solvers that CasADi can generate code for (e.g. a KUKA QP with DAQP runs in 2.3 us).
 

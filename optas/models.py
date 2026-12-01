@@ -645,39 +645,44 @@ class RobotModel(Model):
         @return Homogeneous transform array.
         """
 
-        # Setup
-        assert (
-            link in self.urdf.link_map.keys()
-        ), f"given link '{link}' does not appear in URDF"
-        root = self.urdf.get_root()
-        T = I4()
-        if link == root:
-            return T
+        return self._chain(link, q)[0]
 
-        # Iterate over joints in chain
+    def _chain(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType, List[Tuple]]:
+        """! Walk the chain of joints from the root to a link once.
+
+        @param link Name of the link.
+        @param q Joint position array.
+        @return The link transform in the global frame, and a list with (type, index, z, p) for each joint in the chain that moves: its type, its index in q, and its axis z and origin p in the global frame.
+        """
+        assert (
+            link in self.urdf.link_map
+        ), f"given link '{link}' does not appear in URDF"
+        T, joints = I4(), []
+        root = self.urdf.get_root()
+        if link == root:
+            return T, joints
+
         for joint_name in self.urdf.get_chain(root, link, links=False):
             joint = self.urdf.joint_map[joint_name]
             xyz, rpy = self.get_joint_origin(joint)
-
+            T = T @ rt2tr(rpy2r(rpy), xyz)
             if joint.type == "fixed":
-                T = T @ rt2tr(rpy2r(rpy), xyz)
                 continue
 
-            joint_index = self.get_actuated_joint_index(joint.name)
-            qi = q[joint_index]
-
-            T = T @ rt2tr(rpy2r(rpy), xyz)
+            index = self.get_actuated_joint_index(joint.name)
+            axis = self.get_joint_axis(joint)
+            joints.append((joint.type, index, T[:3, :3] @ axis, T[:3, 3]))
 
             if joint.type in {"revolute", "continuous"}:
-                T = T @ r2t(angvec2r(qi, self.get_joint_axis(joint)))
+                T = T @ r2t(angvec2r(q[index], axis))
 
             elif joint.type == "prismatic":
-                T = T @ rt2tr(I3(), qi * self.get_joint_axis(joint))
+                T = T @ rt2tr(I3(), q[index] * axis)
 
             else:
                 raise JointTypeNotSupported(joint.type)
 
-        return T
+        return T, joints
 
     def get_global_link_transform_function(
         self, link: str, n: int = 1, numpy_output: bool = False
@@ -1020,61 +1025,15 @@ class RobotModel(Model):
         @return Geometric Jacobian.
         """
 
-        root = self.urdf.get_root()
-
-        e = self.get_global_link_position(link, q)
-
-        pdot = cs.DM.zeros(3)
-
-        joint_index_order = []
-        jacobian_columns = []
-
-        for joint in self.urdf.joints:
-
-            if joint.type == "fixed":
-                continue
-
-            joint_index = self.get_actuated_joint_index(joint.name)
-            joint_index_order.append(joint_index)
-            qi = q[joint_index]
-
-            if joint.name in self.urdf.get_chain(root, link, links=False):
-                # if joint in chain check type of join
-                if joint.type in {"revolute", "continuous"}:
-                    axis = self.get_joint_axis(joint)
-                    R = self.get_global_link_rotation(joint.child, q)
-                    R = R @ angvec2r(qi, axis)
-                    p = self.get_global_link_position(joint.child, q)
-
-                    z = R @ axis
-                    pdot = cs.cross(z, e - p)
-
-                    jcol = cs.vertcat(pdot, z)
-                    jacobian_columns.append(jcol)
-
-                elif joint.type == "prismatic":
-                    axis = self.get_joint_axis(joint)
-                    R = self.get_global_link_rotation(joint.child, q)
-                    z = R @ axis
-                    jcol = cs.vertcat(z, cs.DM.zeros(3))
-                    jacobian_columns.append(jcol)
-
-                else:
-                    raise JointTypeNotSupported(joint.type)
+        T, joints = self._chain(link, q)
+        e = T[:3, 3]
+        columns = [cs.DM.zeros(6)] * self.ndof  # zero for joints outside the chain
+        for joint_type, index, z, p in joints:
+            if joint_type == "prismatic":
+                columns[index] = cs.vertcat(z, cs.DM.zeros(3))
             else:
-                # if joint not in chain add zeros
-                jcol = cs.DM.zeros(6)
-                jacobian_columns.append(jcol)
-
-        # Sort columns of jacobian
-        jacobian_columns_ordered = [jacobian_columns[idx] for idx in joint_index_order]
-
-        # Build jacoian array
-        J = jacobian_columns_ordered.pop(0)
-        while jacobian_columns_ordered:
-            J = cs.horzcat(J, jacobian_columns_ordered.pop(0))
-
-        return J
+                columns[index] = cs.vertcat(cs.cross(z, e - p), z)
+        return cs.horzcat(*columns)
 
     def get_global_link_geometric_jacobian_function(
         self,
