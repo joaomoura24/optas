@@ -6,7 +6,7 @@ import pathlib
 
 import casadi as cs
 
-from typing import Callable, Union
+from typing import Callable, Optional, Union
 
 # https://pypi.org/project/urdf-parser-py
 from urdf_parser_py.urdf import URDF, Joint, Link, Pose
@@ -1505,156 +1505,97 @@ class RobotModel(Model):
         )
 
     @arrayify_args
-    def rnea(self, q: ArrayType, qd: ArrayType, qdd: ArrayType) -> ArrayType:
-        """! Compute inverse dynamics with RNEA.
+    def rnea(
+        self,
+        q: ArrayType,
+        qd: ArrayType,
+        qdd: ArrayType,
+        gravity: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Compute the joint torques (or forces, for prismatic joints) with the recursive Newton-Euler algorithm.
 
-        NOTE, currently this method only supports revolute/continuous joints.
-        The first joint should be fixed and there is no fixed joints except the first joint and the last joint.
+        The root link is fixed; every other link may branch. Links without inertial have no mass.
 
-        @ param  q: Joint position (unit rad).
-        @ param  qd: Joint velocity.
-        @ param  qdd: Joint accerleration.
+        @param q Joint position.
+        @param qd Joint velocity.
+        @param qdd Joint acceleration.
+        @param gravity Gravity acceleration in the root frame. Default is [0, 0, -9.81].
+        @return Torque or force of each actuated joint.
         """
-        # Ensure URDF only contains continuous/revolute joints
-        rnea_supported_joint_types = {"revolute", "continuous", "fixed"}
-        for joint_name, joint in self.urdf.joint_map.items():
-            if joint.type not in rnea_supported_joint_types:
-                raise JointTypeNotSupported(joint.type)
+        root = self.urdf.get_root()
+        children = {}  # link -> joints whose parent is that link
+        for joint in self.urdf.joints:
+            children.setdefault(joint.parent, []).append(joint)
 
-        if list(self.urdf.joint_map.items())[0][1].type not in {"fixed"}:
-            raise JointTypeNotSupported("First joint should be fixed")
+        # Forward: velocities and accelerations of each link, in its own frame, from the root out
+        g = cs.DM([0.0, 0.0, -9.81]) if gravity is None else cs.vec(gravity)
+        w, wd, vd = {root: cs.DM.zeros(3)}, {root: cs.DM.zeros(3)}, {root: -g}
+        # (joint, R, p, a, i) from the root out: the child's rotation and position in the
+        # parent frame, the joint axis, and its index in q
+        order, stack = [], [root]
+        while stack:
+            parent = stack.pop()
+            for joint in children.get(parent, []):
+                child = joint.child
+                xyz, rpy = self.get_joint_origin(joint)
+                R, p, a, i = rpy2r(rpy), xyz, self.get_joint_axis(joint), None
+                if joint.type != "fixed":
+                    i = self.get_actuated_joint_index(joint.name)
+                if joint.type in {"revolute", "continuous"}:
+                    R = R @ angvec2r(q[i], a)
+                elif joint.type == "prismatic":
+                    p = p + R @ (a * q[i])
+                elif joint.type != "fixed":
+                    raise JointTypeNotSupported(joint.type)
 
-        # This is a implementation from the RNEA method Chapter 6 (Page 176) in  Introduction to robotics mechanics and control (3rd version)
-
-        # list of link informations
-        masses = [
-            link.inertial.mass for link in self.urdf.links if link.inertial is not None
-        ]
-        massesCenter = [
-            link.inertial.origin.xyz
-            for link in self.urdf.links
-            if link.inertial is not None
-        ]
-        Inertia = [
-            link.inertial.inertia.to_matrix()
-            for link in self.urdf.links
-            if link.inertial is not None
-        ]
-
-        m = cs.np.array(masses[1:])
-        cm = cs.np.array(massesCenter[1:]).T
-        Icm = cs.np.hstack(tuple(Inertia[1:]))
-
-        xyzs = []
-        rpys = []
-        axes = []
-        # list of joint informations
-        joints_list = self.urdf.get_chain(
-            self.urdf.get_root(), self.link_names[-1], links=False
-        )
-        joints_list_r = joints_list[1:]
-        for joint_name in joints_list_r:
-            joint = self.urdf.joint_map[joint_name]
-            xyz, rpy = self.get_joint_origin(joint)
-            axis = self.get_joint_axis(joint)
-            xyzs.append(xyz)
-            rpys.append(rpy)
-            axes.append(axis)
-
-        # omega0 (angle velocity of base_link).
-        om0 = cs.DM([0.0, 0.0, 0.0])
-        # omegaDot0 (angle accerleration of base_link).
-        om0D = cs.DM([0.0, 0.0, 0.0])
-        # Gravity accerlation of base_link (equals to a gravity force for every joint).
-        gravity_para = cs.DM([0.0, 0.0, -9.81])
-        # external force of the base_link.
-        fs = [cs.DM([0.0, 0.0, 0.0])]
-        # external force of the torque.
-        ns = [cs.DM([0.0, 0.0, 0.0])]
-
-        oms = [om0]
-        omDs = [om0D]
-        vDs = [-gravity_para]
-
-        """
-        $$ Forward part of RNEA $$
-        link0->1, link1->2 ...., link7->end-effector (for example)
-        joint0,   joint1 ....
-        """
-
-        oms = [om0]
-        omDs = [om0D]
-        vDs = [-gravity_para]
-
-        # 2.1 forward part of RNEA
-        """
-        link0->1, link1->2 ...., link7->end-effector (for example).
-        joint0,   joint1 ....
-        
-        """
-        for i in range(len(joints_list_r)):
-            if i != len(joints_list_r) - 1:
-                iRp = (rpy2r(rpys[i]) @ angvec2r(q[i], axes[i])).T
-                iaxisi = iRp @ axes[i]
-                omi = iRp @ oms[i] + iaxisi * qd[i]
-                omDi = (
-                    iRp @ omDs[i]
-                    + skew(iRp @ oms[i]) @ (iaxisi * qd[i])
-                    + iaxisi * qdd[i]
+                R_T = R.T  # parent frame to child frame
+                wp, wdp = w[parent], wd[parent]
+                w[child], wd[child] = R_T @ wp, R_T @ wdp
+                vd[child] = R_T @ (
+                    vd[parent] + cs.cross(wdp, p) + cs.cross(wp, cs.cross(wp, p))
                 )
-            else:
-                iRp = rpy2r(rpys[i]).T
-                omi = iRp @ oms[i]
-                omDi = iRp @ omDs[i]
+                if joint.type in {"revolute", "continuous"}:
+                    wd[child] += cs.cross(w[child], a * qd[i]) + a * qdd[i]
+                    w[child] += a * qd[i]
+                elif joint.type == "prismatic":
+                    vd[child] += 2 * cs.cross(w[child], a * qd[i]) + a * qdd[i]
+                order.append((joint, R, p, a, i))
+                stack.append(child)
 
-            vDi = iRp @ (
-                vDs[i]
-                + skew(omDs[i]) @ xyzs[i]
-                + skew(oms[i]) @ (skew(oms[i]) @ xyzs[i])
-            )
+        # Backward: force and moment on each link, from the tips in
+        f = {link: cs.DM.zeros(3) for link in self.urdf.link_map}
+        n = {link: cs.DM.zeros(3) for link in self.urdf.link_map}
+        tau = [None] * self.ndof
+        for joint, R, p, a, i in reversed(order):
+            link = self.urdf.link_map[joint.child]
+            if link.inertial is not None:
+                m = link.inertial.mass
+                c, I = cs.DM.zeros(3), cs.DM(link.inertial.inertia.to_matrix())
+                if link.inertial.origin is not None:
+                    c = cs.DM(link.inertial.origin.xyz)
+                    Ri = rpy2r(link.inertial.origin.rpy)
+                    I = Ri @ I @ Ri.T
+                c_dd = (
+                    vd[link.name]
+                    + cs.cross(wd[link.name], c)
+                    + cs.cross(w[link.name], cs.cross(w[link.name], c))
+                )
+                F = m * c_dd
+                f[link.name] += F
+                n[link.name] += (
+                    I @ wd[link.name]
+                    + cs.cross(w[link.name], I @ w[link.name])
+                    + cs.cross(c, F)
+                )
 
-            fi = m[i] * (
-                vDi + skew(omDi) @ cm[:, i] + skew(omi) @ (skew(omi) @ cm[:, i])
-            )
-            ni = (
-                Icm[:, i * 3 : i * 3 + 3] @ omDi
-                + skew(omi) @ Icm[:, i * 3 : i * 3 + 3] @ omi
-            )
+            # pass the force and moment on to the parent link
+            f_parent = R @ f[link.name]
+            f[joint.parent] += f_parent
+            n[joint.parent] += R @ n[link.name] + cs.cross(p, f_parent)
 
-            oms.append(omi)
-            omDs.append(omDi)
-            vDs.append(vDi)
-            fs.append(fi)
-            ns.append(ni)
+            if joint.type != "fixed":
+                tau[i] = cs.dot(
+                    n[link.name] if joint.type != "prismatic" else f[link.name], a
+                )
 
-        """
-        $$ Backward part of RNEA $$
-        """
-
-        ifi = fs[-1]
-        ini = ns[-1] + skew(cm[:, -1]) @ fs[-1]
-
-        taus = []
-
-        for i in range(len(joints_list_r) - 1, 0, -1):
-            if i < len(joints_list_r) - 1:
-                pRi = rpy2r(rpys[i]) @ angvec2r(q[i], axes[i])
-            elif i == len(joints_list_r) - 1:
-                pRi = rpy2r(rpys[i])
-            else:
-                pRi = rpy2r(rpys[i])
-
-            ini = (
-                ns[i]
-                + pRi @ ini
-                + skew(cm[:, i - 1]) @ fs[i]
-                + skew(xyzs[i]) @ pRi @ ifi
-            )
-            ifi = pRi @ ifi + fs[i]
-            pRi = rpy2r(rpys[i - 1]) @ angvec2r(q[i - 1], axes[i - 1])
-            _tau = ini.T @ pRi.T @ axes[i - 1]
-            taus.append(_tau)
-
-        tau_ = cs.vertcat(*[taus[k] for k in range(len(taus) - 1, -1, -1)])
-
-        return tau_
+        return cs.vertcat(*tau)

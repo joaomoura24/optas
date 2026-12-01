@@ -60,6 +60,8 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `time_derivs`, `dlim`, `robots` and `tasks` default to `None` instead of a list or dictionary shared between calls.
 - The 20 deprecated Jacobian aliases without `link` in their name (e.g. `get_geometric_jacobian`, `get_global_analytical_jacobian_function`) are removed; use the names with `link` (e.g. `get_link_geometric_jacobian`, `get_global_link_analytical_jacobian_function`).
 
+- `rnea` works on any robot whose root link is fixed: revolute, continuous, prismatic and fixed joints anywhere, and branches (it needed a fixed first and last joint with only revolute joints between, the links listed in chain order and no rotated inertial frames, and gave wrong torques otherwise, e.g. for the KUKA LWR). It takes an optional `gravity` (default `[0, 0, -9.81]`). The tests compare it with the torques from the Lagrangian of the robot.
+
 - `get_random_joint_positions` with `xlim`/`ylim`/`zlim` works (it crashed with a `base_link` and ignored the limits without one; the root link is now the default base). Joints without position limits (e.g. continuous) are sampled in [-pi, pi] instead of [-1e9, 1e9].
 - `get_global_link_geometric_jacobian_function` honours `numpy_output`; `RobotModel` accepts `qddlim` as a numpy array; a wrong input shape to a batched (`n > 1`) function gives its error message instead of an `AttributeError`.
 - `enforce_model_limits` no longer takes `safe_frac`: pass `lo` and `up`, or change the limits in the URDF.
