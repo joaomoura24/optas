@@ -365,6 +365,41 @@ class TestRobotModel:
             qr = self.model.get_random_joint_positions()
             assert isclose(self.model.in_limit(qr, 0).toarray().flatten(), 1)
 
+    def test_get_random_joint_positions_box(self):
+        # continuous joint0 is sampled in [-pi, pi]
+        Q = self.model.get_random_joint_positions(n=50).toarray()
+        assert np.all(np.abs(Q[0]) <= np.pi) and np.ptp(Q[0]) > 1.0
+
+        # every link inside the box, in the root frame (default) or a given base link
+        for base_link in [None, "world"]:
+            q = self.model.get_random_joint_positions(
+                xlim=(0.0, 10.0), base_link=base_link
+            )
+            for link in self.model.link_names:
+                assert self.model.get_global_link_position(link, q)[0] >= 0.0
+        with pytest.raises(RuntimeError, match="no joint positions"):
+            self.model.get_random_joint_positions(zlim=(100.0, 101.0))
+
+    def test_qddlim(self):
+        model = optas.RobotModel(
+            urdf_filename=self.urdf_path, time_derivs=[0, 1, 2], qddlim=np.ones(3)
+        )
+        lo, up = model.get_limits(2)
+        assert isclose(up.toarray().flatten(), 1.0) and isclose(
+            lo.toarray().flatten(), -1.0
+        )
+
+    def test_list_function_shape_error(self):
+        T = self.model.get_global_link_transform_function("eff", n=2)
+        with pytest.raises(AssertionError, match="expected input with 2 columns"):
+            T(np.zeros((3, 3)))
+
+    def test_geometric_jacobian_function_numpy_output(self):
+        J = self.model.get_global_link_geometric_jacobian_function(
+            "eff", numpy_output=True
+        )
+        assert isinstance(J(np.zeros(3)), np.ndarray)
+
     def test_get_random_pose_in_global_link(self):
         with pytest.raises(TypeError):
             self.model.get_random_pose_in_global_link()

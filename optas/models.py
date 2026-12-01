@@ -181,7 +181,7 @@ class JointTypeNotSupported(NotImplementedError):
 
         msg = f"{joint_type} joints are currently not supported\n"
         msg += "if you require this joint type please raise an issue at "
-        msg += "https://github.com/cmower/optas/issues"
+        msg += "https://github.com/joaomoura24/optas/issues"
         super().__init__(msg)
 
 
@@ -259,7 +259,7 @@ class RobotModel(Model):
         }
 
         # Handle potential acceleration limit
-        if qddlim:
+        if qddlim is not None:
             qddlim = vec(qddlim)
             if qddlim.shape[0] == 1:
                 qddlim = qddlim * cs.DM.ones(self.ndof)
@@ -483,43 +483,49 @@ class RobotModel(Model):
         """! Random joint positions within actuator limits and optionally within a box for a given base link.
 
         @param n Number of joint positions. Default is 1.
-        @param xlim Limit the robot link positions in the x axis for the base frame. None means there are no limits.
-        @param ylim Limit the robot link positions in the y axis for the base frame. None means there are no limits.
-        @param zlim Limit the robot link positions in the z axis for the base frame. None means there are no limits.
+        @param xlim Limits (lower, upper) of the x position of every link in the base frame. None means there are no limits.
+        @param ylim Limits (lower, upper) of the y position of every link in the base frame. None means there are no limits.
+        @param zlim Limits (lower, upper) of the z position of every link in the base frame. None means there are no limits.
         @param base_link The link to define the x, y, z limits. None means the root link is used.
         @return Random joint positions with dimension ndof-by-n.
         """
 
-        lo = self.lower_actuated_joint_limits.toarray()
-        hi = self.upper_actuated_joint_limits.toarray()
+        # Joints without position limits (e.g. continuous) are sampled in [-pi, pi]
+        lo, hi = [], []
+        for jnt in self.urdf.joints:
+            if jnt.type == "fixed":
+                continue
+            if jnt.type == "continuous" or jnt.limit is None:
+                lo.append(-pi)
+                hi.append(pi)
+            else:
+                lo.append(jnt.limit.lower)
+                hi.append(jnt.limit.upper)
 
-        pos = None
-        if isinstance(base_link, str):
-            pos = {
+        box = [(i, lim) for i, lim in enumerate((xlim, ylim, zlim)) if lim is not None]
+        pos = []
+        if box:
+            base_link = self.get_root_link() if base_link is None else base_link
+            pos = [
                 self.get_link_position_function(link, base_link)
                 for link in self.link_names
-            }
+            ]
 
-        def _in_limit(q):
-            if pos is not None:
-                for p in pos.values():
-                    pp = p(q)
-                    if xlim is not None:
-                        if not (xlim[0] <= pp[0] <= xlim[1]):
-                            return False
-                    if ylim is not None:
-                        if not (ylim[0] <= pp[1] <= ylim[1]):
-                            return False
-                    if zlim is not None:
-                        if not (zlim[0] <= pp[2] <= zlim[1]):
-                            return False
+        def in_box(q):
+            for p in pos:
+                pp = p(q).toarray().flatten()
+                if any(not (lim[0] <= pp[i] <= lim[1]) for i, lim in box):
+                    return False
             return True
 
-        def randq():
-            qr = cs.vec(cs.np.random.uniform(lo, hi))
-            while not _in_limit(qr):
-                qr = cs.vec(cs.np.random.uniform(lo, hi))
-            return qr
+        def randq(max_tries=10000):
+            for _ in range(max_tries):
+                q = cs.DM(cs.np.random.uniform(lo, hi))
+                if in_box(q):
+                    return q
+            raise RuntimeError(
+                f"no joint positions found with every link in the box after {max_tries} tries"
+            )
 
         return cs.horzcat(*[randq() for _ in range(n)])
 
@@ -562,7 +568,7 @@ class RobotModel(Model):
             def __call__(self, Q):
                 assert (
                     Q.shape[1] == self.n
-                ), f"expected input to have shape {self.ndof}-by-{n}, got {Q.shape[0]}-by-{Q.shape[1]}"
+                ), f"expected input with {self.n} columns, got {Q.shape[0]}-by-{Q.shape[1]}"
                 return [self.F(q) for q in cs.horzsplit(Q)]
 
             def size_in(self, i):
@@ -1084,7 +1090,11 @@ class RobotModel(Model):
         @return A CasADi function that computes the geometric jacobian for a given joint state. If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
         """
         return self.make_function(
-            "J", link, self.get_global_link_geometric_jacobian, n=n
+            "J",
+            link,
+            self.get_global_link_geometric_jacobian,
+            n=n,
+            numpy_output=numpy_output,
         )
 
     @arrayify_args

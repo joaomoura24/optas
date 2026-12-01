@@ -423,9 +423,8 @@ class OptimizationBuilder:
         self,
         name: str,
         time_deriv: int = 0,
-        lo: Union[None, CasADiArrayType] = None,
-        up: Union[None, CasADiArrayType] = None,
-        safe_frac=1.0,
+        lo: Union[None, ArrayType] = None,
+        up: Union[None, ArrayType] = None,
     ) -> None:
         """! Enforce model limits.
 
@@ -433,31 +432,14 @@ class OptimizationBuilder:
         @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.).
         @param lo Lower limits, if None then model limits specified in the model class are used.
         @param up Upper limits, if None then model limits specified in the model class are used.
-        @param safe_frac When safe_frac < 1.0, the joint limits are reduced by a fraction of their original values.
         """
-        assert (
-            0.0 < safe_frac <= 1.0
-        ), f"Given safe_frac '{safe_frac}' must be in range (0, 1]."
         x = self.get_model_states(name, time_deriv)
-        xlo = lo
-        xup = up
-        if (xlo is None) or (xup is None):
+        if lo is None or up is None:
             mlo, mup = self.get_model(name).get_limits(time_deriv)
-            if xlo is None:
-                xlo = mlo
-            if xup is None:
-                xup = mup
-        if safe_frac < 1.0:
-            mid = 0.5 * (xlo + xup)
-            diff = xup - xlo
-            small_diff = safe_frac * diff
-            xlo_use = mid - 0.5 * small_diff
-            xup_use = mid + 0.5 * small_diff
-        else:
-            xlo_use = xlo
-            xup_use = xup
+            lo = mlo if lo is None else lo
+            up = mup if up is None else up
         n = f"__{name}_model_limit_{time_deriv}__"
-        self.add_bound_inequality_constraint(n, xlo_use, x, xup_use)
+        self.add_bound_inequality_constraint(n, lo, x, up)
 
     def initial_configuration(
         self, name: str, init: Union[None, CasADiArrayType] = None, time_deriv: int = 0
