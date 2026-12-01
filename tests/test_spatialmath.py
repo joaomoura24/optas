@@ -37,8 +37,13 @@ def normalize(v):
     return v / np.linalg.norm(v)
 
 
+def to_numpy(A):
+    # numpy functions on casadi DM give a casadi FutureWarning, so convert first
+    return A.toarray() if isinstance(A, optas.DM) else A
+
+
 def isclose(A: np.ndarray, B: np.ndarray):
-    return np.isclose(A, B).all()
+    return np.isclose(to_numpy(A), to_numpy(B)).all()
 
 
 ###########################################################################
@@ -316,7 +321,7 @@ class Test_invt:
 
     @staticmethod
     def _lib_result(T):
-        return np.linalg.inv(T)
+        return np.linalg.inv(to_numpy(T))
 
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):
@@ -553,6 +558,13 @@ class Test_Quaternion:
                 "xyz"
             )
             assert isclose(result_optas, result_lib)
+
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    def test_getrpy_gimbal_lock(self, sign):
+        # pitch of +-90 degrees; the factor 1.001 makes |sinp| > 1, as rounding errors can
+        s = 1.001 * np.sqrt(0.5)
+        quat = optas.Quaternion(0.0, sign * s, 0.0, s)
+        assert isclose(quat.getrpy()[1], sign * np.pi / 2)
 
     def test_getrpy_symbolic_output(self):
         quat = self._symbolic_quaternion()

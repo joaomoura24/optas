@@ -1,7 +1,6 @@
 """! @brief Several Model classes are defined."""
 
 import os
-import warnings
 import functools
 import pathlib
 
@@ -51,29 +50,6 @@ def listify_output(fun: Callable) -> Callable:
     return listify
 
 
-def deprecation_warning(name_to):
-    def decorator(function):
-        def wrapper(*args, **kwargs):
-            name_from = function.__name__
-            warn = f"'{name_from}' will be deprecated, please use '{name_to}' instead"
-            msg = "\033[93m" + warn + "\033[0m"  # add
-            warnings.warn(msg, DeprecationWarning, stacklevel=2)
-            self_ = args[0]
-            new_function = getattr(self_, name_to)
-            while hasattr(new_function, "__wrapped__"):
-                new_function = new_function.__wrapped__
-
-            args_use = list(args)
-            if function.__name__.endswith("_function"):
-                args_use = args_use[1:]
-
-            return new_function(*args_use, **kwargs)
-
-        return wrapper
-
-    return decorator
-
-
 class Model:
     """! The Model base class.
     Defines the base class utilized by all models.
@@ -83,19 +59,19 @@ class Model:
         self,
         name: str,
         dim: int,
-        time_derivs: List[int],
+        time_derivs: Union[None, List[int]],
         symbol: str,
-        dlim: Dict[int, Tuple[List[float]]],
+        dlim: Union[None, Dict[int, Tuple[List[float]]]],
         T: Union[None, int],
     ):
         """! The Model base class initializer.
 
         @param name The name of the model.
         @param dim Model dimension (for robots this is ndof).
-        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
+        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc. Default is [0].
         @param symbol A short symbol to represent the model.
         @param dlim Limits on each time derivative, index should correspond to a time derivative (i.e. 0, 1, ...) and the value should be a tuple of two lists containing the lower and upper bounds.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
 
         @return An instance of the Model class.
         """
@@ -107,13 +83,13 @@ class Model:
         self.dim = dim
 
         ## Time derivatives required for the model.
-        self.time_derivs = time_derivs
+        self.time_derivs = [0] if time_derivs is None else list(time_derivs)
 
         ## A short symbol to represent the model.
         self.symbol = symbol
 
         ## Model limits
-        self.dlim = dlim
+        self.dlim = {} if dlim is None else dlim
 
         ## Number of time steps
         self.T = T
@@ -172,9 +148,9 @@ class TaskModel(Model):
         self,
         name: str,
         dim: int,
-        time_derivs: List[int] = [0],
+        time_derivs: Union[None, List[int]] = None,
         symbol: str = "y",
-        dlim: Dict[int, Tuple[List[float]]] = {},
+        dlim: Union[None, Dict[int, Tuple[List[float]]]] = None,
         T: Union[None, int] = None,
         is_discrete: bool = False,
     ):
@@ -182,10 +158,10 @@ class TaskModel(Model):
 
         @param name The name of the model.
         @param dim Model dimension.
-        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
+        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc. Default is [0].
         @param symbol A short symbol to represent the model.
         @param dlim Limits on each time derivative, index should correspond to a time derivative (i.e. 0, 1, ...) and the value should be a tuple of two lists containing the lower and upper bounds.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
         @param is_discrete When True, the variables are treated as discrete variables.
         """
 
@@ -218,7 +194,7 @@ class RobotModel(Model):
         urdf_string: Union[None, str] = None,
         xacro_filename: Union[None, str] = None,
         name: Union[None, str] = None,
-        time_derivs: List[int] = [0],
+        time_derivs: Union[None, List[int]] = None,
         qddlim: Union[None, ArrayType] = None,
         T: Union[None, int] = None,
     ):
@@ -230,9 +206,9 @@ class RobotModel(Model):
         @param urdf_string URDF as a string.
         @param xacro_filename Filename for a xacro file.
         @param name Name of the robot model.
-        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc.
+        @param time_derivs Time derivatives required for model, 0 means not time derivative, 1 means first derivative wrt to time is required, etc. Default is [0].
         @param qddlim Optionally specify limits on the joint acceleration.
-        @param T Optionally use this to override the number of time-steps given in the OptimizationBuilder constructor.
+        @param T Number of time steps of this model, instead of the one given to the OptimizationBuilder. Default is None (the builder's).
         """
 
         # If xacro is passed then convert to urdf string
@@ -264,7 +240,8 @@ class RobotModel(Model):
         self.urdf_string = None
         if urdf_filename is not None:
             self.urdf_filename = urdf_filename
-            self.urdf = URDF.from_xml_file(urdf_filename)
+            with open(urdf_filename) as f:  # URDF.from_xml_file leaves the file open
+                self.urdf = URDF.from_xml_string(f.read())
         if urdf_string is not None:
             self.urdf = URDF.from_xml_string(urdf_string)
         assert (
@@ -447,38 +424,6 @@ class RobotModel(Model):
             origin=Pose(xyz=xyz, rpy=rpy),
         )
         self.urdf.add_joint(joint)
-
-    # def add_fixed_link(self, link, parent_link, xyz=None, rpy=None, joint_name=None):
-    #     """Add a fixed link"""
-
-    #     assert link not in self.link_names, f"'{link}' already exists"
-    #     assert (
-    #         parent_link in self.link_names
-    #     ), f"{parent_link=}, does not appear in link names"
-
-    #     child_link = link
-
-    #     if xyz is None:
-    #         xyz = [0.0] * 3
-
-    #     if rpy is None:
-    #         rpy = [0.0] * 3
-
-    #     if not isinstance(joint_name, str):
-    #         joint_name = parent_link + "_and_" + child_link + "_joint"
-
-    #     self.urdf.add_link(Link(name=child_link))
-
-    #     origin = Pose(xyz=xyz, rpy=rpy)
-    #     self.urdf.add_joint(
-    #         Joint(
-    #             name=joint_name,
-    #             parent=parent_link,
-    #             child=child_link,
-    #             joint_type="fixed",
-    #             origin=origin,
-    #         )
-    #     )
 
     def get_root_link(self) -> str:
         """! The root link name.
@@ -1057,11 +1002,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_global_link_geometric_jacobian")
-    def get_global_geometric_jacobian(self, link, q):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_global_link_geometric_jacobian(
@@ -1130,11 +1070,6 @@ class RobotModel(Model):
 
         return J
 
-    @deprecation_warning("get_global_link_geometric_jacobian_function")
-    def get_global_geometric_jacobian_function(self, link, n=1):
-        """! Deprecated function."""
-        pass
-
     def get_global_link_geometric_jacobian_function(
         self,
         link: str,
@@ -1152,11 +1087,6 @@ class RobotModel(Model):
             "J", link, self.get_global_link_geometric_jacobian, n=n
         )
 
-    @deprecation_warning("get_global_link_analytical_jacobian")
-    def get_global_analytical_jacobian(self, link, q):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_global_link_analytical_jacobian(
@@ -1172,11 +1102,6 @@ class RobotModel(Model):
             self.get_global_link_linear_jacobian(link, q),
             self.get_global_link_angular_analytical_jacobian(link, q),
         )
-
-    @deprecation_warning("get_global_link_analytical_jacobian_function")
-    def get_global_analytical_jacobian_function(self, link):
-        """! Deprecated function."""
-        pass
 
     def get_global_link_analytical_jacobian_function(
         self,
@@ -1198,11 +1123,6 @@ class RobotModel(Model):
             n=n,
             numpy_output=numpy_output,
         )
-
-    @deprecation_warning("get_link_geometric_jacobian")
-    def get_geometric_jacobian(self):
-        """! Deprecated function."""
-        pass
 
     @arrayify_args
     @listify_output
@@ -1230,11 +1150,6 @@ class RobotModel(Model):
 
         return J
 
-    @deprecation_warning("get_link_geometric_jacobian_function")
-    def get_geometric_jacobian_function(self, link, base_link, n=1):
-        """! Deprecated function."""
-        pass
-
     def get_link_geometric_jacobian_function(
         self,
         link: str,
@@ -1259,11 +1174,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_link_analytical_jacobian")
-    def get_analytical_jacobian(self):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_link_analytical_jacobian(
@@ -1280,11 +1190,6 @@ class RobotModel(Model):
             self.get_link_linear_jacobian(link, q, base_link),
             self.get_link_angular_analytical_jacobian(link, q, base_link),
         )
-
-    @deprecation_warning("get_link_analytical_jacobian_function")
-    def get_analytical_jacobian_function(self, link, base_link):
-        """! Deprecated function."""
-        pass
 
     def get_link_analytical_jacobian_function(
         self,
@@ -1310,11 +1215,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_global_link_linear_jacobian")
-    def get_global_linear_jacobian(self, link, q):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_global_link_linear_jacobian(
@@ -1328,11 +1228,6 @@ class RobotModel(Model):
         """
         J = self.get_global_link_geometric_jacobian(link, q)
         return J[:3, :]
-
-    @deprecation_warning("get_global_link_linear_jacobian_function")
-    def get_global_linear_jacobian_function(self, link, n=1):
-        """! Deprecated function."""
-        pass
 
     def get_global_link_linear_jacobian_function(
         self,
@@ -1355,11 +1250,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_link_linear_jacobian")
-    def get_linear_jacobian(self, link, q, base_link):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_link_linear_jacobian(
@@ -1374,11 +1264,6 @@ class RobotModel(Model):
         """
         J = self.get_link_geometric_jacobian(link, q, base_link)
         return J[:3, :]
-
-    @deprecation_warning("get_link_linear_jacobian_function")
-    def get_linear_jacobian_function(self, link, base_link, n=1):
-        """! Deprecated function."""
-        pass
 
     def get_link_linear_jacobian_function(
         self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
@@ -1400,11 +1285,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_global_link_angular_geometric_jacobian")
-    def get_global_angular_geometric_jacobian(self, link, q):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_global_link_angular_geometric_jacobian(
@@ -1419,11 +1299,6 @@ class RobotModel(Model):
         """
         J = self.get_global_link_geometric_jacobian(link, q)
         return J[3:, :]
-
-    @deprecation_warning("get_global_link_angular_geometric_jacobian_function")
-    def get_global_angular_geometric_jacobian_function(self, link, n=1):
-        """! Deprecated function."""
-        pass
 
     def get_global_link_angular_geometric_jacobian_function(
         self,
@@ -1446,11 +1321,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_global_link_angular_analytical_jacobian")
-    def get_global_angular_analytical_jacobian(self, link, q):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_global_link_angular_analytical_jacobian(
@@ -1463,11 +1333,6 @@ class RobotModel(Model):
         @return Angular part of the analytical Jacobian.
         """
         return self.get_link_angular_analytical_jacobian(link, q, self.get_root_link())
-
-    @deprecation_warning("get_global_link_angular_analytical_jacobian_function")
-    def get_global_angular_analytical_jacobian_function(self, link):
-        """! Deprecated function."""
-        pass
 
     def get_global_link_angular_analytical_jacobian_function(
         self,
@@ -1490,11 +1355,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_link_angular_geometric_jacobian")
-    def get_angular_geometric_jacobian(self, link, q, base_link):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_link_angular_geometric_jacobian(
@@ -1509,11 +1369,6 @@ class RobotModel(Model):
         """
         J = self.get_link_geometric_jacobian(link, q, base_link)
         return J[3:, :]
-
-    @deprecation_warning("get_link_angular_geometric_jacobian_function")
-    def get_angular_geometric_jacobian_function(self, link, base_link, n=1):
-        """! Deprecated function."""
-        pass
 
     def get_link_angular_geometric_jacobian_function(
         self,
@@ -1539,11 +1394,6 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    @deprecation_warning("get_link_angular_analytical_jacobian")
-    def get_angular_analytical_jacobian(self, link, q, base_link):
-        """! Deprecated function."""
-        pass
-
     @arrayify_args
     @listify_output
     def get_link_angular_analytical_jacobian(
@@ -1566,11 +1416,6 @@ class RobotModel(Model):
         Ja = cs.Function("Ja", [q_sym], [Ja])
 
         return Ja(q)
-
-    @deprecation_warning("get_link_angular_analytical_jacobian_function")
-    def get_angular_analytical_jacobian_function(self, link, base_link):
-        """! Deprecated function."""
-        pass
 
     def get_link_angular_analytical_jacobian_function(
         self,

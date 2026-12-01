@@ -14,15 +14,15 @@ class OptimizationBuilder:
     def __init__(
         self,
         T: int,
-        robots: List[RobotModel] = [],
-        tasks: List[TaskModel] = [],
+        robots: Union[None, RobotModel, List[RobotModel]] = None,
+        tasks: Union[None, TaskModel, List[TaskModel]] = None,
         derivs_align: bool = False,
     ):
         """! OptimizationBuilder constructor.
 
         @param T Number of time steps for the trajectory.
-        @param robots A list of robot models.
-        @param tasks A list of task models.
+        @param robots A robot model or a list of robot models.
+        @param tasks A task model or a list of task models.
         @param derivs_align When true, the time derivatives align for each time step. Default is False.
         @return An instance of the OptimizationBuilder class.
         """
@@ -30,11 +30,13 @@ class OptimizationBuilder:
         # Input check
         assert T > 0, f"T must be strictly positive"
 
+        robots = [] if robots is None else robots
         if not isinstance(robots, list):
             robots = [robots]  # allow user to pass a single robot
 
+        tasks = [] if tasks is None else tasks
         if not isinstance(tasks, list):
-            tasks = [tasks]  # all user to pass a single task
+            tasks = [tasks]  # allow user to pass a single task
 
         # Class attributes
 
@@ -93,7 +95,8 @@ class OptimizationBuilder:
         # Setup decision variables and parameters
         for model in self._models:
             for d in model.time_derivs:
-                t = T - d if not derivs_align else T
+                Tm = T if model.T is None else model.T  # a model can set its own T
+                t = Tm - d if not derivs_align else Tm
                 self.add_decision_variables(
                     model.state_name(d), model.dim, t, model.is_discrete
                 )
@@ -374,7 +377,7 @@ class OptimizationBuilder:
 
         @param name Name of the model.
         @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.).
-        @param dt Integration time step. If the value is a scalar then the value is used as the time step for the trajectory. When an array is passed, it should have the correct length: ```n = T - (1 if derivs_align else time_deriv)``` where T and derivs_align are flags passed to the optimization builder constructor.
+        @param dt Integration time step. If the value is a scalar then the value is used as the time step for the trajectory. When an array is passed, it should have the correct length: ```n = T - (1 if derivs_align else time_deriv)``` where T is the model's number of time steps (its own T, or the one given to the builder) and derivs_align is the flag passed to the builder constructor.
         """
 
         def setup_integr_func(dim, n):
@@ -388,8 +391,16 @@ class OptimizationBuilder:
             integr = cs.Function("integr", [x0, x1, xd, dt], [x0 + dt * xd - x1])
             return integr.map(n)
 
+        # Extract model states
+        model = self.get_model(name)
+        xd = self.get_model_states(name, time_deriv)
+        x = self.get_model_states(name, time_deriv - 1)
+
+        if self.derivs_align:
+            xd = xd[:, :-1]
+
         # Ensure dt is an 1-by-n array
-        n = self.T - (1 if self.derivs_align else time_deriv)
+        n = x.shape[1] - 1
         if isinstance(dt, (float, int)):
             dt = dt * cs.DM.ones(n)
 
@@ -402,14 +413,6 @@ class OptimizationBuilder:
         assert (
             dt.shape[1] == n
         ), f"The array for dt has an incorrect length, expected {n}, got {dt.shape[1]}"
-
-        # Extract model states
-        model = self.get_model(name)
-        xd = self.get_model_states(name, time_deriv)
-        x = self.get_model_states(name, time_deriv - 1)
-
-        if self.derivs_align:
-            xd = xd[:, :-1]
 
         # Integrate states
         integr = setup_integr_func(model.dim, n)

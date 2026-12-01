@@ -29,12 +29,12 @@ class LineFixer:
             if self._outside_code:
                 # we are outside code extract (i.e. at the start), so replace with the start of code
                 if "python" in line:
-                    line = "\code{.py}\n"  # need \n since a space is put at the start of the code snippet otherwise
+                    line = "\\code{.py}\n"  # need \n since a space is put at the start of the code snippet otherwise
                 elif "bibtex" in line:
-                    line = "\code{.bib}\n"  # need \n since a space is put at the start of the code snippet otherwise
+                    line = "\\code{.bib}\n"  # need \n since a space is put at the start of the code snippet otherwise
             else:
                 # we are inside code extract (i.e. at the end), so replace with the end of code
-                line = "\endcode"
+                line = "\\endcode"
             self._outside_code = not self._outside_code
             return line
 
@@ -72,7 +72,7 @@ class LineFixer:
         if "$" in line:  # and ('$$' not in line):
             line = re.sub(pattern, replace_latex, line)
 
-        line = line.replace("\|\|", "\|")
+        line = line.replace(r"\|\|", r"\|")
         line = line.replace("doc/image/eu.png", "eu.png")
 
         return line
