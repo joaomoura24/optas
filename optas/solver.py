@@ -65,17 +65,73 @@ class CasADiSolver:
         ## Statistics of the last solve, fetched from the solver when first asked for.
         self._stats = None
 
-        # Bounds of the constraint rows, set in setup
+        # Bounds of the constraint rows and of x, set in setup
         self._bounds = None
+        self._ng = 0
         self._bounds_p_index = np.zeros(0, dtype=int)
         self._rows = None  # functions built on first use of violated_constraints
         self._cost_terms = None  # and evaluate_cost_terms
 
-    def setup(self, solver_name: str, solver_options: Optional[Dict] = None):
+    def _split_bounds(self, x: cs.SX, p: cs.SX) -> Tuple[List[int], cs.SX, cs.SX]:
+        """! Find the constraint rows that are bounds on one decision variable.
+
+        An inequality row lo <= a * x_j + c(p) <= up with a constant a != 0 is the bound
+        (lo - c) / a <= x_j <= (up - c) / a (swapped when a < 0); several bounds on x_j are
+        intersected. Solvers handle bounds faster than general rows.
+
+        @return The indices of the other rows, and the bounds lbx(p), ubx(p) of x (infinite where none).
+        """
+        nx, ncon = self.opt.nx, self.opt.ncon
+        lbx, ubx = -cs.inf * cs.SX.ones(nx), cs.inf * cs.SX.ones(nx)
+        if ncon == 0:
+            return [], lbx, ubx
+        con, lbcon, ubcon = self.opt.con(x, p), self.opt.lbcon(p), self.opt.ubcon(p)
+
+        # Rows with one coefficient (Jacobian row), constant and non-zero
+        Jt = cs.jacobian(con, x).T  # column i holds the coefficients of row i
+        colind, var = np.array(Jt.sparsity().colind()), np.array(Jt.sparsity().row())
+        coef = Jt.nz[:]
+        const = ~np.array(cs.which_depends(coef, cs.vertcat(x, p), 1, True), dtype=bool)
+        value = np.asarray(cs.Function("a", [x, p], [coef])(0, 0)).ravel()
+        single = np.flatnonzero(np.diff(colind) == 1)
+        k = colind[single]
+        # equalities (lbcon - ubcon is zero) stay rows
+        unequal = np.zeros(ncon, dtype=bool)
+        unequal[cs.sparsify(lbcon - ubcon).sparsity().row()] = True
+        keep = const[k] & (value[k] != 0.0) & unequal[single]
+        rows, k = single[keep], k[keep]
+        if rows.size == 0:
+            return list(range(ncon)), lbx, ubx
+
+        # Bounds on x_j: (lo - c) / a and (up - c) / a, swapped when a < 0
+        a, j = value[k], var[k]
+        c = self.opt.con(cs.DM.zeros(nx), p)[rows.tolist()]
+        lo = (lbcon[rows.tolist()] - c) / a
+        up = (ubcon[rows.tolist()] - c) / a
+        neg = np.flatnonzero(a < 0).tolist()
+        if neg:
+            lo[neg], up[neg] = up[neg], lo[neg]
+        # intersect: the first bound on each variable, then the second, ...
+        remaining = np.arange(rows.size)
+        while remaining.size > 0:
+            _, first = np.unique(j[remaining], return_index=True)
+            r = remaining[first]
+            jr, rl = j[r].tolist(), r.tolist()
+            lbx[jr], ubx[jr] = cs.fmax(lbx[jr], lo[rl]), cs.fmin(ubx[jr], up[rl])
+            remaining = np.delete(remaining, first)
+        return np.setdiff1d(np.arange(ncon), rows).tolist(), lbx, ubx
+
+    def setup(
+        self,
+        solver_name: str,
+        solver_options: Optional[Dict] = None,
+        variable_bounds: bool = True,
+    ):
         """! Setup the optimization solver.
 
         @param solver_name The name of the solver to be used: any QP (conic) or NLP solver plugin available in CasADi, e.g. qpoases, osqp, daqp, proxqp, qrqp, highs, ipopt, bonmin, sqpmethod. Mixed-integer problems need an NLP solver that supports them (e.g. bonmin).
         @param solver_options Options passed to the CasADi plugin (see https://web.casadi.org/docs/), e.g. {"qpsol": "qrqp"} for sqpmethod, {"daqp": {"eps_prox": 1e-6}} or {"proxqp": {"eps_abs": 1e-9}}.
+        @param variable_bounds When True (default), inequality constraints on a single decision variable are given to the solver as bounds lbx <= x <= ubx, which most solvers handle faster than constraint rows. When False, every constraint is a row (e.g. for qpOASES with only bounds, or small ipopt problems, which can be slightly faster that way).
         @return The CasADiSolver instance, so that setup can be chained after the constructor.
         """
         # Setup problem
@@ -89,20 +145,28 @@ class CasADiSolver:
             "f": cs.cse(self.opt.f(x, p)),
         }
 
-        # Setup constraints
-
-        # Constraints lbg(p) <= g(x, p) <= ubg(p): one row per equality or bound
-        if self.opt.ncon > 0:
-            problem["g"] = cs.cse(self.opt.con(x, p))
-            lbg, ubg = self.opt.lbcon(p), self.opt.ubcon(p)
-            self._bounds = cs.Function("bounds", [p], [lbg, ubg])
-            # Evaluated here, and again on reset_parameters when the entries of p they
-            # depend on change (e.g. joint limits given as parameters rarely do)
-            self._lbg, self._ubg = self._bounds(self._p)
-            if self.opt.np > 0:
-                used = cs.which_depends(cs.vertcat(lbg, ubg), p, 1, False)
-                self._bounds_p_index = np.flatnonzero(used)
-            self._bounds_p = self._p[self._bounds_p_index]
+        # Constraints lbg(p) <= g(x, p) <= ubg(p), one row per equality or bound, and
+        # bounds lbx(p) <= x <= ubx(p) from the inequality rows on a single variable
+        if variable_bounds:
+            rows, lbx, ubx = self._split_bounds(x, p)
+        else:
+            rows = list(range(self.opt.ncon))
+            lbx, ubx = -cs.inf * cs.SX.ones(self.opt.nx), cs.inf * cs.SX.ones(
+                self.opt.nx
+            )
+        con, lbcon, ubcon = self.opt.con(x, p), self.opt.lbcon(p), self.opt.ubcon(p)
+        lbg, ubg = lbcon[rows], ubcon[rows]
+        if rows:
+            problem["g"] = cs.cse(con[rows])
+        self._ng = len(rows)
+        self._bounds = cs.Function("bounds", [p], [lbg, ubg, lbx, ubx])
+        # Evaluated here, and again on reset_parameters when the entries of p they
+        # depend on change (e.g. joint limits given as parameters rarely do)
+        self._lbg, self._ubg, self._lbx, self._ubx = self._bounds(self._p)
+        if self.opt.np > 0:
+            used = cs.which_depends(cs.vertcat(lbg, ubg, lbx, ubx), p, 1, False)
+            self._bounds_p_index = np.flatnonzero(used)
+        self._bounds_p = self._p[self._bounds_p_index]
 
         # Get solver interface
         is_qp = cs.has_conic(solver_name) and not cs.has_nlpsol(solver_name)
@@ -157,15 +221,20 @@ class CasADiSolver:
         if index.size > 0:
             if not np.array_equal(self._p[index], self._bounds_p):
                 self._bounds_p = self._p[index]
-                self._lbg, self._ubg = self._bounds(self._p)
+                self._lbg, self._ubg, self._lbx, self._ubx = self._bounds(self._p)
 
     def _solve(self) -> CasADiArrayType:
         """! Solve the optimization problem using the CasADi interface.
 
         @return Solution to the problem.
         """
-        solver_input = {"x0": self._x0, "p": self._p}
-        if self.opt.ncon > 0:
+        solver_input = {
+            "x0": self._x0,
+            "p": self._p,
+            "lbx": self._lbx,
+            "ubx": self._ubx,
+        }
+        if self._ng > 0:
             solver_input["lbg"] = self._lbg
             solver_input["ubg"] = self._ubg
         self._solution = self._solver(**solver_input)
@@ -326,9 +395,10 @@ class CasADiSolver:
                 for label, (sl, _) in p_layout.items()
             ]
         )
-        solver_input = {"x0": self._x0, "p": p}
-        if self.opt.ncon > 0:
-            solver_input["lbg"], solver_input["ubg"] = self._bounds(p)
+        lbg, ubg, lbx, ubx = self._bounds(p)
+        solver_input = {"x0": self._x0, "p": p, "lbx": lbx, "ubx": ubx}
+        if self._ng > 0:
+            solver_input["lbg"], solver_input["ubg"] = lbg, ubg
         x = self._solver(**solver_input)["x"]
         res = [cs.reshape(x[x_layout[l][0]], *x_layout[l][1]) for l in outputs]
         return cs.Function(name, list(args.values()), res, inputs, outputs)

@@ -144,6 +144,8 @@ Other examples, including dual-arm planning, Model Predictive Control, Trajector
 | Nonlinear (NLP) | `ipopt`, `sqpmethod` (its QP solver is set with `{"qpsol": ...}`) |
 | Mixed-integer | `bonmin` |
 
+Each inequality on a single decision variable (e.g. `lo <= q <= up`, or `q + dq` with `q` a parameter) is passed to the solver as a bound on that variable (`lbx`, `ubx`), which solvers handle faster than a general constraint; the other constraints are rows (`lbg <= g <= ubg`). `setup(..., variable_bounds=False)` keeps every constraint as a row.
+
 A QP can also be given to an NLP solver. Some plugins need options:
 
 - `daqp` fails when the Hessian is only positive semidefinite (e.g. slack variables with no cost) unless `{"daqp": {"eps_prox": 1e-6}}`.
