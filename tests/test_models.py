@@ -440,23 +440,22 @@ class Robot:
         return np.linalg.inv(T(base)) @ T(link)
 
     def jacobian(self, q, link, base, kind, h=1e-6):
-        """Reference Jacobian of link in the base frame.
-
-        Geometric parts are the world Jacobian rotated into the base frame. The
-        analytical angular part is d(rpy of link w.r.t. base)/dq, by central differences.
-        """
-        J0 = self.ref.jacob0(q, end=link)
-        J0 = np.pad(J0, ((0, 0), (0, len(q) - J0.shape[1])))  # joints after link
-        R = self.ref.fkine(q, end=base).R.T
-        rpy = lambda q: Rot.from_matrix(self.transform(q, link, base)[:3, :3]).as_euler(
-            "xyz"
-        )
-        # Divide by the step actually taken: q + h is inexact for large q (joint0)
-        steps = [(q + d, q - d) for d in h * np.eye(len(q))]
-        J_rpy = np.column_stack(
-            [wrap(rpy(a) - rpy(b)) / (a - b)[i] for i, (a, b) in enumerate(steps)]
-        )
-        lin, ang = R @ J0[:3], R @ J0[3:]
+        """Reference Jacobian of link relative to base, by central differences of the
+        reference relative pose T_rel: linear d(p_rel)/dq, angular w_rel (base frame)
+        with dR_rel/dq_i = [w_i]x R_rel, and analytical angular d(rpy_rel)/dq."""
+        T = lambda q: self.transform(q, link, base)
+        rpy = lambda q: Rot.from_matrix(T(q)[:3, :3]).as_euler("xyz")
+        R = T(q)[:3, :3]
+        lin, ang, J_rpy = [], [], []
+        for i, d in enumerate(h * np.eye(len(q))):
+            a, b = q + d, q - d
+            step = (a - b)[i]  # the step actually taken: q + h is inexact for large q
+            Ta, Tb = T(a), T(b)
+            lin.append((Ta[:3, 3] - Tb[:3, 3]) / step)
+            W = (Ta[:3, :3] - Tb[:3, :3]) / step @ R.T
+            ang.append([W[2, 1], W[0, 2], W[1, 0]])
+            J_rpy.append(wrap(rpy(a) - rpy(b)) / step)
+        lin, ang, J_rpy = (np.column_stack(c) for c in (lin, ang, J_rpy))
         return {
             "geometric": np.vstack([lin, ang]),
             "analytical": np.vstack([lin, J_rpy]),
@@ -632,6 +631,66 @@ class TestRnea:
             assert isclose(tau, reference.rne(q, qd, qdd))
 
 
+class TestLog:
+    # The KUKA end effector, globally and relative to a link that moves with q
+    model = optas.RobotModel(
+        urdf_filename=str(EXAMPLE_PATH / "robots" / "kuka_lwr" / "kuka_lwr.urdf")
+    )
+    LINK, BASE = "end_effector", "lwr_arm_2_link"
+
+    def methods(self, frame, R_target):
+        m, link, base = self.model, self.LINK, self.BASE
+        if frame == "global":
+            R = lambda q: m.get_global_link_rotation(link, q)
+            log = lambda q: m.get_global_link_log(link, q, R_target)
+            jac = lambda q: m.get_global_link_log_jacobian(link, q, R_target)
+            funs = (
+                m.get_global_link_log_function,
+                m.get_global_link_log_jacobian_function,
+            )
+            funs = [f(link) for f in funs]
+        else:
+            R = lambda q: m.get_link_rotation(link, q, base)
+            log = lambda q: m.get_link_log(link, q, base, R_target)
+            jac = lambda q: m.get_link_log_jacobian(link, q, base, R_target)
+            funs = (m.get_link_log_function, m.get_link_log_jacobian_function)
+            funs = [f(link, base) for f in funs]
+        return R, log, jac, funs
+
+    @pytest.mark.parametrize("target", [False, True])
+    @pytest.mark.parametrize("frame", ["global", "relative"])
+    def test_log(self, frame, target):
+        R_target = Rot.random().as_matrix() if target else None
+        R, log, jac, (log_fun, jac_fun) = self.methods(frame, R_target)
+        q = optas.SX.sym("q", self.model.ndof)
+        # log3 is checked against scipy and jlog3 against finite differences in
+        # test_spatialmath; here the Jacobian is checked against differentiating log
+        check = optas.Function(
+            "check", [q], [R(q), log(q), jac(q), optas.jacobian(log(q), q)]
+        )
+        for _ in range(NUM_RANDOM // 5):
+            qi = self.model.get_random_joint_positions().toarray().flatten()
+            Ri, e, J, J_ad = [a.toarray() for a in check(qi)]
+            Re = Ri if R_target is None else R_target.T @ Ri
+            expected = Rot.from_matrix(Re).as_rotvec()
+            if np.linalg.norm(expected) > 3.0:  # near pi, the log map is singular
+                continue
+            assert isclose(e.flatten(), expected)
+            assert isclose(J, J_ad, 1e-6)
+            if R_target is None:
+                assert isclose(log_fun(qi).toarray(), e)
+                assert isclose(jac_fun(qi).toarray(), J)
+
+    def test_at_target(self):
+        # Zero error at the target, and a finite Jacobian there
+        q = self.model.get_random_joint_positions()
+        R = self.model.get_global_link_rotation(self.LINK, q)
+        assert isclose(self.model.get_global_link_log(self.LINK, q, R).full(), 0.0)
+        J = self.model.get_global_link_log_jacobian(self.LINK, q, R).full()
+        Jw = self.model.get_global_link_angular_geometric_jacobian(self.LINK, q).full()
+        assert isclose(J, R.full().T @ Jw)  # jlog3(0) is the identity
+
+
 class TestPlanarJoint:
     # A planar base with a tilted axis and an origin offset, then an arm
     model = optas.RobotModel(urdf_filename=str(TESTS_PATH / "tester_robot_planar.urdf"))
@@ -674,6 +733,17 @@ class TestPlanarJoint:
                 assert isclose(J[:3], Jp)
                 for k in range(3):
                     assert isclose(dR[k], np.cross(J[3:].T, T[:3, k]).T)
+
+    def test_relative_jacobian(self):
+        # The arm relative to the moving chassis: the base joints don't move it
+        q = optas.SX.sym("q", self.model.ndof)
+        J = self.model.get_link_geometric_jacobian("arm2", q, "chassis")
+        p = self.model.get_link_position("arm2", q, "chassis")
+        check = optas.Function("check", [q], [J, optas.jacobian(p, q)])
+        for _ in range(NUM_RANDOM // 10):
+            J, Jp = [a.toarray() for a in check(np.random.uniform(-2, 2, 5))]
+            assert isclose(J[:, :3], 0.0)
+            assert isclose(J[:3], Jp)
 
     def test_default_axis(self):
         urdf = """<robot name="r"><link name="a"/><link name="b"/>

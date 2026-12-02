@@ -100,6 +100,46 @@ def angvec2r(theta: ArrayType, v: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
+def log3(R: ArrayType) -> CasADiArrayType:
+    """! Logarithm map of a rotation matrix: its rotation vector e = angle * axis.
+
+    The inverse of angvec2r, with an angle in [0, pi]. Smooth at zero rotation (its limit
+    there keeps the derivatives finite); singular at an angle of pi, where the axis
+    direction is ambiguous.
+
+    @param R A 3-by-3 rotation matrix.
+    @return Rotation vector (3-by-1).
+    """
+    w = 0.5 * cs.vertcat(R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1])
+    c = 0.5 * (R[0, 0] + R[1, 1] + R[2, 2] - 1.0)  # cos(angle); w = sin(angle) * axis
+    s2 = cs.dot(w, w)
+    # angle/sin(angle) = 1 + s2/6 + ...: below the threshold the constant is exact to 1e-13
+    small = cs.logic_and(s2 < 1e-12, c > 0.0)
+    s = cs.sqrt(cs.if_else(small, 1.0, s2))  # no sqrt(0): its derivative is infinite
+    return cs.if_else(small, 1.0, cs.atan2(s, c) / s) * w
+
+
+@arrayify_args
+def jlog3(e: ArrayType) -> CasADiArrayType:
+    """! Jacobian of the logarithm map: de/dt = jlog3(e) @ w for R = angvec2r(|e|, e),
+    with w the angular velocity of R in its own frame (R^T dR/dt = skew(w)).
+
+    The inverse of the right Jacobian of SO(3), with its limit at zero rotation.
+
+    @param e Rotation vector (3-by-1), e.g. from log3.
+    @return 3-by-3 matrix.
+    """
+    # k = 1/12 + t2/720 + ...: below the threshold the constant is exact to 1e-9 (and
+    # multiplies skew(e)^2, of size t2), avoiding the cancellation in the closed form
+    t2 = cs.dot(e, e)
+    small = t2 < 1e-6
+    t = cs.sqrt(cs.if_else(small, 1.0, t2))
+    k = cs.if_else(small, 1.0 / 12.0, 1.0 / t2 - (1.0 + cos(t)) / (2.0 * t * sin(t)))
+    E = skew(e)
+    return I3() + 0.5 * E + k * E @ E
+
+
+@arrayify_args
 def r2t(R: ArrayType) -> CasADiArrayType:
     """! Convert rotation matrix to a homogeneous transform.
 

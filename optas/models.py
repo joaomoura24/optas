@@ -1087,6 +1087,10 @@ class RobotModel(Model):
         @return Geometric Jacobian.
         """
 
+        return self._global_jacobian(link, q)[1]
+
+    def _global_jacobian(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType]:
+        """! The global link transform and geometric Jacobian, from one walk along the chain."""
         T, joints = self._chain(link, q)
         e = T[:3, 3]
         columns = [cs.DM.zeros(6)] * self.ndof  # zero for joints outside the chain
@@ -1095,7 +1099,7 @@ class RobotModel(Model):
                 columns[index] = cs.vertcat(z, cs.DM.zeros(3))
             else:
                 columns[index] = cs.vertcat(cs.cross(z, e - p), z)
-        return cs.horzcat(*columns)
+        return T, cs.horzcat(*columns)
 
     def get_global_link_geometric_jacobian_function(
         self,
@@ -1124,6 +1128,11 @@ class RobotModel(Model):
         self, link: str, q: ArrayType
     ) -> CasADiArrayType:
         """! Compute the analytical Jacobian matrix in the global frame.
+
+        The derivative of [position; roll, pitch, yaw] of the link with respect to q.
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1160,26 +1169,29 @@ class RobotModel(Model):
     def get_link_geometric_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the geometric jacobian in a given base link.
+        """! Get the geometric jacobian of a link relative to a base link.
+
+        Maps the joint velocities to the motion of the link relative to the base link,
+        in the base frame: the velocity of the link origin, d(p_rel)/dt with p_rel the
+        position from get_link_position, and the angular velocity relative to the base.
+        Both links may move with q (e.g. one hand relative to the other, or an arm
+        relative to a mobile base); when the base does not, this is the global Jacobian
+        rotated into the base frame. The link's motion in the world written in the base
+        frame is instead blkdiag(R_B^T, R_B^T) @ get_global_link_geometric_jacobian(link, q),
+        with R_B = get_global_link_rotation(base_link, q).
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @param base_link Name of the base frame link.
         @return Geometric Jacobian.
         """
-
-        J = self.get_global_link_geometric_jacobian(link, q)
-
-        # Transform jacobian to given base link
-        R = self.get_global_link_rotation(base_link, q).T
-        O = cs.DM.zeros(3, 3)
-        K = cs.vertcat(
-            cs.horzcat(R, O),
-            cs.horzcat(O, R),
-        )
-        J = K @ J
-
-        return J
+        TL, JL = self._global_jacobian(link, q)
+        TB, JB = self._global_jacobian(base_link, q)
+        R = TB[:3, :3].T
+        r = TL[:3, 3] - TB[:3, 3]
+        Jv = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]  # v_L - v_B - w_B x r
+        Jw = JL[3:, :] - JB[3:, :]
+        return cs.vertcat(R @ Jv, R @ Jw)
 
     def get_link_geometric_jacobian_function(
         self,
@@ -1210,7 +1222,13 @@ class RobotModel(Model):
     def get_link_analytical_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Compute the analytical Jacobian matrix in a given base link.
+        """! Compute the analytical Jacobian matrix relative to a base link.
+
+        The derivative of [position; roll, pitch, yaw] of the link relative to the base link
+        with respect to q (the linear rows are those of get_link_geometric_jacobian).
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1286,7 +1304,7 @@ class RobotModel(Model):
     def get_link_linear_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the linear part of the geometric jacobian in a given base frame.
+        """! Get the linear part of the geometric jacobian relative to a base link, d(p_rel)/dq.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1359,6 +1377,10 @@ class RobotModel(Model):
     ) -> CasADiArrayType:
         """! Compute the angular part of the analytical Jacobian matrix in the global frame.
 
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
+
         @param link Name of the end-effector link.
         @param q Joint position array.
         @return Angular part of the analytical Jacobian.
@@ -1391,7 +1413,7 @@ class RobotModel(Model):
     def get_link_angular_geometric_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the angular part of the geometric jacobian in a given base frame.
+        """! Get the angular part of the geometric jacobian relative to a base link.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1430,7 +1452,11 @@ class RobotModel(Model):
     def get_link_angular_analytical_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Compute the angular part of the analytical Jacobian matrix in a given base frame.
+        """! Compute the angular part of the analytical Jacobian matrix relative to a base link.
+
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1469,6 +1495,170 @@ class RobotModel(Model):
             self.get_link_angular_analytical_jacobian,
             n=n,
             base_link=base_link,
+            numpy_output=numpy_output,
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_global_link_log(
+        self, link: str, q: ArrayType, R_target: Optional[ArrayType] = None
+    ) -> CasADiArrayType:
+        """! Logarithm map of the link orientation in the global frame, e = log3(R_target^T R).
+
+        With R_target, e is the orientation error of the link (e.g. an end-effector)
+        from the target: zero at the target, with |e| the angle to it. Unlike roll-pitch-
+        yaw, it is singular only at an error of pi, so it suits orientation tracking, e.g.
+        a cost |e|^2 or, in a differential-IK QP, e + J_e dq dt = 0 with J_e from
+        get_global_link_log_jacobian.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param R_target Target rotation matrix (3-by-3) in the global frame. Default is the identity.
+        @return Rotation vector e (3-by-1).
+        """
+        R = self.get_global_link_rotation(link, q)
+        return log3(R if R_target is None else R_target.T @ R)
+
+    def get_global_link_log_function(
+        self, link: str, n: int = 1, numpy_output: bool = False
+    ) -> cs.Function:
+        """! Get the function that computes the logarithm map of the link orientation in the global frame (without a target).
+
+        @param link Name of the end-effector link.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function that computes the rotation vector for a given joint state.
+        """
+        return self.make_function(
+            "log", link, self.get_global_link_log, n=n, numpy_output=numpy_output
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_global_link_log_jacobian(
+        self, link: str, q: ArrayType, R_target: Optional[ArrayType] = None
+    ) -> CasADiArrayType:
+        """! Jacobian of get_global_link_log with respect to q, jlog3(e) @ R^T @ J_w.
+
+        J_w is the angular part of the geometric Jacobian, so R^T J_w dq is the angular
+        velocity in the link frame. With R_target, it is the Jacobian of the orientation
+        error used for orientation tracking.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param R_target Target rotation matrix (3-by-3) in the global frame. Default is the identity.
+        @return Jacobian (3-by-ndof).
+        """
+        T, J = self._global_jacobian(link, q)
+        R = T[:3, :3]
+        e = log3(R if R_target is None else R_target.T @ R)
+        return jlog3(e) @ R.T @ J[3:, :]
+
+    def get_global_link_log_jacobian_function(
+        self, link: str, n: int = 1, numpy_output: bool = False
+    ) -> cs.Function:
+        """! Get the function that computes the Jacobian of the logarithm map of the link orientation in the global frame (without a target).
+
+        @param link Name of the end-effector link.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function that computes the Jacobian for a given joint state.
+        """
+        return self.make_function(
+            "J_log",
+            link,
+            self.get_global_link_log_jacobian,
+            n=n,
+            numpy_output=numpy_output,
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_link_log(
+        self,
+        link: str,
+        q: ArrayType,
+        base_link: str,
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Logarithm map of the link orientation relative to a base link, e = log3(R_target^T R_rel).
+
+        With R_target, e is the orientation error of the link (e.g. an end-effector)
+        from the target: zero at the target, with |e| the angle to it. Unlike roll-pitch-
+        yaw, it is singular only at an error of pi, so it suits orientation tracking, e.g.
+        a cost |e|^2 or, in a differential-IK QP, e + J_e dq dt = 0 with J_e from
+        get_link_log_jacobian.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param base_link Name of the base frame link.
+        @param R_target Target rotation matrix (3-by-3) in the base frame. Default is the identity.
+        @return Rotation vector e (3-by-1).
+        """
+        R = self.get_link_rotation(link, q, base_link)
+        return log3(R if R_target is None else R_target.T @ R)
+
+    def get_link_log_function(
+        self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
+    ) -> cs.Function:
+        """! Get the function that computes the logarithm map of the link orientation relative to a base link (without a target).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function that computes the rotation vector for a given joint state.
+        """
+        return self.make_function(
+            "log",
+            link,
+            self.get_link_log,
+            base_link=base_link,
+            n=n,
+            numpy_output=numpy_output,
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_link_log_jacobian(
+        self,
+        link: str,
+        q: ArrayType,
+        base_link: str,
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Jacobian of get_link_log with respect to q, jlog3(e) @ R_rel^T @ J_w.
+
+        J_w is the angular part of get_link_geometric_jacobian (relative to the base link).
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param base_link Name of the base frame link.
+        @param R_target Target rotation matrix (3-by-3) in the base frame. Default is the identity.
+        @return Jacobian (3-by-ndof).
+        """
+        R = self.get_link_rotation(link, q, base_link)
+        e = log3(R if R_target is None else R_target.T @ R)
+        J = self.get_link_geometric_jacobian(link, q, base_link)
+        return jlog3(e) @ R.T @ J[3:, :]
+
+    def get_link_log_jacobian_function(
+        self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
+    ) -> cs.Function:
+        """! Get the function that computes the Jacobian of the logarithm map of the link orientation relative to a base link (without a target).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function that computes the Jacobian for a given joint state.
+        """
+        return self.make_function(
+            "J_log",
+            link,
+            self.get_link_log_jacobian,
+            base_link=base_link,
+            n=n,
             numpy_output=numpy_output,
         )
 
