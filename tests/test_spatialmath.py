@@ -134,6 +134,58 @@ class Test_angvec2r:
             assert isclose(optas_result.toarray(), lib_result)
 
 
+def rotvecs():
+    """Random rotation vectors with angles from 0 to just below pi, including the
+    small-angle series ranges of log3 and jlog3."""
+    axis = lambda: normalize(np.random.normal(size=3))
+    angles = [0.0, 1e-9, 1e-7, 1e-4, 1e-2, 3.1] + list(np.random.uniform(0, 3.1, 50))
+    return [a * axis() for a in angles]
+
+
+class Test_log3:
+    def test_rotvec(self):
+        for e in rotvecs():
+            R = Rot.from_rotvec(e).as_matrix()
+            assert np.allclose(to_numpy(optas.log3(R)).flatten(), e, atol=1e-12)
+
+    def test_derivative_at_identity(self):
+        # A small rotation about w changes R by skew(w): log3 must give w back
+        R = optas.SX.sym("R", 3, 3)
+        J = optas.Function("J", [R], [optas.jacobian(optas.log3(R), R)])(np.eye(3))
+        w = np.array([0.3, -0.2, 0.5])
+        dR = optas.skew(w).full().flatten(order="F")  # column-major like jacobian
+        assert np.allclose(J.full() @ dR, w)
+
+    def test_symbolic_output(self):
+        assert isinstance(optas.log3(optas.SX.sym("R", 3, 3)), optas.SX)
+
+
+class Test_jlog3:
+    def test_finite_differences(self):
+        # de/dt for R(t) = R exp(skew(w) t), by central differences of log3
+        h = 1e-6
+        for e in rotvecs():
+            R = Rot.from_rotvec(e)
+            w = np.random.normal(size=3)
+            log = lambda t: Rot.from_rotvec(w * t)
+            ea, eb = [
+                to_numpy(optas.log3((R * log(t)).as_matrix())).flatten()
+                for t in (h, -h)
+            ]
+            expected = (ea - eb) / (2 * h)
+            out = to_numpy(optas.jlog3(e)).reshape(3, 3) @ w
+            assert np.allclose(out, expected, atol=1e-6 * max(1, np.abs(out).max()))
+
+    def test_derivative_at_zero(self):
+        # d/de (jlog3(e) w) at e = 0 is d/de (e x w / 2) = -skew(w) / 2
+        e, w = optas.SX.sym("e", 3), np.array([0.3, -0.2, 0.5])
+        J = optas.Function("J", [e], [optas.jacobian(optas.jlog3(e) @ w, e)])
+        assert np.allclose(J(np.zeros(3)).full(), -0.5 * optas.skew(w).full())
+
+    def test_symbolic_output(self):
+        assert isinstance(optas.jlog3(optas.SX.sym("e", 3)), optas.SX)
+
+
 class Test_r2t:
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):

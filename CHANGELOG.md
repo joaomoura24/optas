@@ -53,6 +53,11 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - URDF `planar` joints are supported: each one becomes, at load time, the joints `{name}_x` and `{name}_y` (prismatic, in the plane normal to its axis) and `{name}_theta` (continuous, about its axis), so `q` holds (x, y, theta) and the kinematics, Jacobians and `rnea` work as for any other joint. `floating` joints are not supported.
 - Joints whose `<limit>` has no `lower`/`upper` (e.g. only `velocity`) are treated as unlimited instead of failing.
 
+### Log-map orientation error
+
+- `log3(R)` (rotation vector of a rotation matrix) and `jlog3(e)` (Jacobian of the log map) in `spatialmath`, smooth at zero rotation.
+- `get_global_link_log(link, q, R_target=None)` and `get_global_link_log_jacobian` give the link orientation as a rotation vector (with `R_target`, the orientation error from the target) and its Jacobian `jlog3(e) @ R.T @ J_w`; `get_link_log` and `get_link_log_jacobian` do the same relative to a base link, and all four have `_function` versions (without a target). For orientation tracking they replace roll-pitch-yaw, which is singular at a pitch of ±90°.
+
 ### Fixes
 
 - `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.
