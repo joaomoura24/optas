@@ -562,30 +562,73 @@ class TestKinematics:
         self._check(robot, frame, "axis", expected, arg)
 
 
+def lagrange_tau(model, gravity):
+    """Joint torques from the Lagrangian, d/dt(dL/dqd) - dL/dq, with the kinetic and
+    potential energy of every link built from the forward kinematics."""
+    q, qd, qdd = (optas.SX.sym(name, model.ndof) for name in ("q", "qd", "qdd"))
+    K, U = 0, 0
+    for link in model.urdf.links:
+        if link.inertial is None:
+            continue
+        origin = link.inertial.origin
+        c = optas.DM(origin.xyz) if origin else optas.DM.zeros(3)
+        Ri = optas.spatialmath.rpy2r(
+            optas.DM(origin.rpy) if origin else optas.DM.zeros(3)
+        )
+        T = model.get_global_link_transform(link.name, q)
+        R = T[:3, :3]
+        pc = R @ c + T[:3, 3]  # centre of mass
+        v = optas.jacobian(pc, q) @ qd
+        w = model.get_global_link_angular_geometric_jacobian(link.name, q) @ qd
+        I = R @ Ri @ optas.DM(link.inertial.inertia.to_matrix()) @ Ri.T @ R.T
+        m = link.inertial.mass
+        K += 0.5 * m * optas.dot(v, v) + 0.5 * optas.dot(w, I @ w)
+        U -= m * optas.dot(optas.DM(gravity), pc)
+    dK = optas.gradient(K, qd)
+    tau = (
+        optas.jacobian(dK, q) @ qd
+        + optas.jacobian(dK, qd) @ qdd
+        - optas.gradient(K, q)
+        + optas.gradient(U, q)
+    )
+    return optas.Function("tau", [q, qd, qdd], [tau])
+
+
 class TestRnea:
-    # Setup path to tester robot URDF
-    cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
-    urdf_path = os.path.join(cwd, "tester_robot_revolute.urdf")
+    # revolute, prismatic and revolute joints with a side branch; and the KUKA LWR, whose
+    # inertial frames are rotated and whose chain starts with a revolute joint
+    URDFS = {
+        "dynamics": TESTS_PATH / "tester_robot_dynamics.urdf",
+        "kuka_lwr": EXAMPLE_PATH / "robots" / "kuka_lwr" / "kuka_lwr.urdf",
+    }
+    GRAVITY = [None, [1.0, -2.0, -9.0]]  # default (-9.81 along z), and tilted
 
-    # Setup model and reference model
-    model = optas.RobotModel(urdf_filename=urdf_path)
-    tester_robot_model = RobotModelTester(urdf_path)
+    def test_symbolic(self):
+        model = optas.RobotModel(urdf_filename=str(self.URDFS["dynamics"]))
+        q, qd, qdd = (optas.SX.sym(name, model.ndof) for name in ("q", "qd", "qdd"))
+        assert isinstance(model.rnea(q, qd, qdd), optas.SX)
 
-    def test_calculate_inverse_dynamics_symbol(self):
-        q = optas.SX.sym("q", self.model.ndof)
-        qd = optas.SX.sym("qd", self.model.ndof)
-        qdd = optas.SX.sym("qdd", self.model.ndof)
-        tau1 = self.model.rnea(q, qd, qdd)
-        assert isinstance(tau1, optas.SX)
+    @pytest.mark.parametrize("gravity", GRAVITY)
+    @pytest.mark.parametrize("name", URDFS)
+    def test_lagrangian(self, name, gravity):
+        model = optas.RobotModel(urdf_filename=str(self.URDFS[name]))
+        expected = lagrange_tau(
+            model, [0.0, 0.0, -9.81] if gravity is None else gravity
+        )
+        for _ in range(NUM_RANDOM // 5):
+            q, qd, qdd = (np.random.uniform(-1, 1, model.ndof) for _ in range(3))
+            args = (q, qd, qdd) if gravity is None else (q, qd, qdd, gravity)
+            tau = model.rnea(*args).toarray().flatten()
+            assert isclose(tau, expected(q, qd, qdd).toarray().flatten())
 
-    def test_calculate_inverse_dynamics(self):
+    def test_roboticstoolbox(self):
+        urdf_path = str(TESTS_PATH / "tester_robot_revolute.urdf")
+        model = optas.RobotModel(urdf_filename=urdf_path)
+        reference = RobotModelTester(urdf_path)
         for _ in range(NUM_RANDOM):
-            q = self.model.get_random_joint_positions().toarray().flatten()
-            qd = self.model.get_random_joint_positions().toarray().flatten()
-            qdd = self.model.get_random_joint_positions().toarray().flatten()
-            tau1 = self.model.rnea(q, qd, qdd)
-            tau2 = self.tester_robot_model.rne(q, qd, qdd)
-            assert isclose(tau1.toarray().flatten(), tau2)
+            q, qd, qdd = (np.random.uniform(-1, 1, model.ndof) for _ in range(3))
+            tau = model.rnea(q, qd, qdd).toarray().flatten()
+            assert isclose(tau, reference.rne(q, qd, qdd))
 
 
 class TestDualArm:
