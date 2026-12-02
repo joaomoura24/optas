@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<!-- Planar base (tilted axis, origin offset) with a revolute and a prismatic joint, for testing planar joints -->
+<robot name="tester_robot_planar">
+
+<link name="world"/>
+<link name="chassis">
+  <inertial>
+    <origin rpy="0.1 0 0.2" xyz="0.1 0.05 0.0"/>
+    <mass value="5.0"/>
+    <inertia ixx="0.2" ixy="0.01" ixz="0.0" iyy="0.3" iyz="0.02" izz="0.4"/>
+  </inertial>
+</link>
+<link name="arm1">
+  <inertial>
+    <origin rpy="0 0 0" xyz="0.0 0.0 0.2"/>
+    <mass value="2.0"/>
+    <inertia ixx="0.03" ixy="0.002" ixz="0.001" iyy="0.04" iyz="0.003" izz="0.02"/>
+  </inertial>
+</link>
+<link name="arm2">
+  <inertial>
+    <origin rpy="0 0.3 0" xyz="0.1 0.0 0.0"/>
+    <mass value="1.0"/>
+    <inertia ixx="0.01" ixy="0.0" ixz="0.001" iyy="0.02" iyz="0.0" izz="0.015"/>
+  </inertial>
+</link>
+
+<joint name="base" type="planar">
+  <origin rpy="0.2 -0.1 0.3" xyz="0.5 -0.2 0.1"/>
+  <axis xyz="0 1 1"/>
+  <limit effort="50" velocity="2"/>
+  <parent link="world"/>
+  <child link="chassis"/>
+</joint>
+<joint name="joint1" type="revolute">
+  <origin rpy="0 0 0" xyz="0.1 0 0.3"/>
+  <axis xyz="0 0 1"/>
+  <limit effort="100" lower="-3" upper="3" velocity="1"/>
+  <parent link="chassis"/>
+  <child link="arm1"/>
+</joint>
+<joint name="joint2" type="prismatic">
+  <origin rpy="0 0.5 0" xyz="0 0 0.4"/>
+  <axis xyz="1 0 0"/>
+  <limit effort="100" lower="-1" upper="1" velocity="1"/>
+  <parent link="arm1"/>
+  <child link="arm2"/>
+</joint>
+
+</robot>

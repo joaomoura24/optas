@@ -134,6 +134,13 @@ On a remote machine, open `http://<remote-host>:8080` or forward the port with `
 Run the example script [example.py](example/example.py).
 Other examples, including dual-arm planning, Model Predictive Control, Trajectory Optimization, etc can be found in the [example/](example) directory.
 
+## Robot models
+
+`RobotModel` loads a URDF (or xacro) with revolute, continuous, prismatic, fixed and planar joints.
+A `planar` joint, e.g. a mobile base, becomes three joints `{name}_x`, `{name}_y` (along two directions in the plane normal to its axis) and `{name}_theta` (rotation about its axis), so `q` holds (x, y, theta) in its place.
+
+This version of OpTaS does not support `floating` joints.
+
 ## Solvers
 
 `CasADiSolver(optimization).setup(solver_name, solver_options)` takes any QP (conic) or NLP solver plugin that CasADi has, with the plugin's options ([CasADi docs](https://web.casadi.org/docs/)):

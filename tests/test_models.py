@@ -600,6 +600,7 @@ class TestRnea:
     URDFS = {
         "dynamics": TESTS_PATH / "tester_robot_dynamics.urdf",
         "kuka_lwr": EXAMPLE_PATH / "robots" / "kuka_lwr" / "kuka_lwr.urdf",
+        "planar": TESTS_PATH / "tester_robot_planar.urdf",
     }
     GRAVITY = [None, [1.0, -2.0, -9.0]]  # default (-9.81 along z), and tilted
 
@@ -629,6 +630,59 @@ class TestRnea:
             q, qd, qdd = (np.random.uniform(-1, 1, model.ndof) for _ in range(3))
             tau = model.rnea(q, qd, qdd).toarray().flatten()
             assert isclose(tau, reference.rne(q, qd, qdd))
+
+
+class TestPlanarJoint:
+    # A planar base with a tilted axis and an origin offset, then an arm
+    model = optas.RobotModel(urdf_filename=str(TESTS_PATH / "tester_robot_planar.urdf"))
+
+    def test_expansion(self):
+        names = ["base_x", "base_y", "base_theta", "joint1", "joint2"]
+        assert self.model.actuated_joint_names == names
+        assert {"base_x_link", "base_y_link"} <= set(self.model.link_names)
+        assert isclose(self.model.lower_actuated_joint_limits[:3].full(), -1e9)
+        assert isclose(self.model.upper_actuated_joint_limits[:3].full(), 1e9)
+        assert isclose(self.model.velocity_actuated_joint_limits[:3].full(), 2.0)
+
+    def test_transform(self):
+        o = Rot.from_euler("xyz", [0.2, -0.1, 0.3]).as_matrix()  # planar joint origin
+        n = np.array([0.0, 1.0, 1.0]) / np.sqrt(2.0)
+        for _ in range(NUM_RANDOM // 5):
+            q = np.random.uniform(-2, 2, self.model.ndof)
+            T = self.model.get_global_link_transform("chassis", q).toarray()
+            p = np.array([0.5, -0.2, 0.1]) + o @ (q[0] * self.U + q[1] * self.V)
+            assert isclose(T[:3, 3], p)
+            assert isclose(T[:3, :3], o @ Rot.from_rotvec(q[2] * n).as_matrix())
+
+    # Directions in the plane normal to (0, 1, 1): x is least aligned with it
+    U = np.array([1.0, 0.0, 0.0])
+    V = np.cross(np.array([0.0, 1.0, 1.0]) / np.sqrt(2.0), U)
+
+    def test_jacobian(self):
+        # Linear part: dp/dq. Angular part: each column r of R moves as dr/dq_i = w_i x r
+        q = optas.SX.sym("q", self.model.ndof)
+        for link in ["chassis", "arm2"]:
+            T = self.model.get_global_link_transform(link, q)
+            J = self.model.get_global_link_geometric_jacobian(link, q)
+            outputs = [T, J, optas.jacobian(T[:3, 3], q)]
+            outputs += [optas.jacobian(T[:3, k], q) for k in range(3)]
+            check = optas.Function("check", [q], outputs)
+            for _ in range(NUM_RANDOM // 10):
+                T, J, Jp, *dR = [
+                    a.toarray() for a in check(np.random.uniform(-2, 2, 5))
+                ]
+                assert isclose(J[:3], Jp)
+                for k in range(3):
+                    assert isclose(dR[k], np.cross(J[3:].T, T[:3, k]).T)
+
+    def test_default_axis(self):
+        urdf = """<robot name="r"><link name="a"/><link name="b"/>
+            <joint name="j" type="planar"><parent link="a"/><child link="b"/></joint>
+            </robot>"""
+        model = optas.RobotModel(urdf_string=urdf)
+        axes = [model.get_joint_axis(model.urdf.joint_map[f"j_{s}"]) for s in "xy"]
+        axes.append(model.get_joint_axis(model.urdf.joint_map["j_theta"]))
+        assert isclose(np.hstack([a.full() for a in axes]), np.eye(3)[:, [1, 2, 0]])
 
 
 class TestDualArm:
