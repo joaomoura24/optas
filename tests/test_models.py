@@ -440,23 +440,22 @@ class Robot:
         return np.linalg.inv(T(base)) @ T(link)
 
     def jacobian(self, q, link, base, kind, h=1e-6):
-        """Reference Jacobian of link in the base frame.
-
-        Geometric parts are the world Jacobian rotated into the base frame. The
-        analytical angular part is d(rpy of link w.r.t. base)/dq, by central differences.
-        """
-        J0 = self.ref.jacob0(q, end=link)
-        J0 = np.pad(J0, ((0, 0), (0, len(q) - J0.shape[1])))  # joints after link
-        R = self.ref.fkine(q, end=base).R.T
-        rpy = lambda q: Rot.from_matrix(self.transform(q, link, base)[:3, :3]).as_euler(
-            "xyz"
-        )
-        # Divide by the step actually taken: q + h is inexact for large q (joint0)
-        steps = [(q + d, q - d) for d in h * np.eye(len(q))]
-        J_rpy = np.column_stack(
-            [wrap(rpy(a) - rpy(b)) / (a - b)[i] for i, (a, b) in enumerate(steps)]
-        )
-        lin, ang = R @ J0[:3], R @ J0[3:]
+        """Reference Jacobian of link relative to base, by central differences of the
+        reference relative pose T_rel: linear d(p_rel)/dq, angular w_rel (base frame)
+        with dR_rel/dq_i = [w_i]x R_rel, and analytical angular d(rpy_rel)/dq."""
+        T = lambda q: self.transform(q, link, base)
+        rpy = lambda q: Rot.from_matrix(T(q)[:3, :3]).as_euler("xyz")
+        R = T(q)[:3, :3]
+        lin, ang, J_rpy = [], [], []
+        for i, d in enumerate(h * np.eye(len(q))):
+            a, b = q + d, q - d
+            step = (a - b)[i]  # the step actually taken: q + h is inexact for large q
+            Ta, Tb = T(a), T(b)
+            lin.append((Ta[:3, 3] - Tb[:3, 3]) / step)
+            W = (Ta[:3, :3] - Tb[:3, :3]) / step @ R.T
+            ang.append([W[2, 1], W[0, 2], W[1, 0]])
+            J_rpy.append(wrap(rpy(a) - rpy(b)) / step)
+        lin, ang, J_rpy = (np.column_stack(c) for c in (lin, ang, J_rpy))
         return {
             "geometric": np.vstack([lin, ang]),
             "analytical": np.vstack([lin, J_rpy]),
@@ -674,6 +673,17 @@ class TestPlanarJoint:
                 assert isclose(J[:3], Jp)
                 for k in range(3):
                     assert isclose(dR[k], np.cross(J[3:].T, T[:3, k]).T)
+
+    def test_relative_jacobian(self):
+        # The arm relative to the moving chassis: the base joints don't move it
+        q = optas.SX.sym("q", self.model.ndof)
+        J = self.model.get_link_geometric_jacobian("arm2", q, "chassis")
+        p = self.model.get_link_position("arm2", q, "chassis")
+        check = optas.Function("check", [q], [J, optas.jacobian(p, q)])
+        for _ in range(NUM_RANDOM // 10):
+            J, Jp = [a.toarray() for a in check(np.random.uniform(-2, 2, 5))]
+            assert isclose(J[:, :3], 0.0)
+            assert isclose(J[:3], Jp)
 
     def test_default_axis(self):
         urdf = """<robot name="r"><link name="a"/><link name="b"/>

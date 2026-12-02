@@ -56,6 +56,7 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 ### Fixes
 
 - `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.
+- The Jacobians relative to a base link (`get_link_geometric_jacobian`, `get_link_linear_jacobian`, `get_link_angular_geometric_jacobian`, `get_link_analytical_jacobian`) give the motion of the link relative to the base link, also when the base moves with `q` (e.g. an arm on a mobile base, or one hand relative to the other). They gave the link's motion in the world rotated into the base frame, so the linear rows were not `d(p_rel)/dq` and did not match the relative rpy rows of the analytical Jacobian. Nothing changes when the base does not move with `q`. The analytical Jacobian docstrings state that they use roll-pitch-yaw angles, singular at a pitch of ±90°.
 - `Quaternion.getrotm` had wrong elements in its rotation matrix.
 - Solver options given to one `setup` call no longer leak into later solvers (mutable default argument).
 - The tests that failed in the original pass: state leaking between solver tests, an infeasible final-state constraint in the mixed-integer example, the `rnea` reference (now roboticstoolbox's `rne` instead of PyBullet), and the roboticstoolbox >= 1.5 API. The kinematics tests check relative poses, Jacobians (against finite differences), link axes and a non-planar robot (KUKA LWR).

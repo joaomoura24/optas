@@ -1087,6 +1087,10 @@ class RobotModel(Model):
         @return Geometric Jacobian.
         """
 
+        return self._global_jacobian(link, q)[1]
+
+    def _global_jacobian(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType]:
+        """! The global link transform and geometric Jacobian, from one walk along the chain."""
         T, joints = self._chain(link, q)
         e = T[:3, 3]
         columns = [cs.DM.zeros(6)] * self.ndof  # zero for joints outside the chain
@@ -1095,7 +1099,7 @@ class RobotModel(Model):
                 columns[index] = cs.vertcat(z, cs.DM.zeros(3))
             else:
                 columns[index] = cs.vertcat(cs.cross(z, e - p), z)
-        return cs.horzcat(*columns)
+        return T, cs.horzcat(*columns)
 
     def get_global_link_geometric_jacobian_function(
         self,
@@ -1124,6 +1128,11 @@ class RobotModel(Model):
         self, link: str, q: ArrayType
     ) -> CasADiArrayType:
         """! Compute the analytical Jacobian matrix in the global frame.
+
+        The derivative of [position; roll, pitch, yaw] of the link with respect to q.
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1160,26 +1169,29 @@ class RobotModel(Model):
     def get_link_geometric_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the geometric jacobian in a given base link.
+        """! Get the geometric jacobian of a link relative to a base link.
+
+        Maps the joint velocities to the motion of the link relative to the base link,
+        in the base frame: the velocity of the link origin, d(p_rel)/dt with p_rel the
+        position from get_link_position, and the angular velocity relative to the base.
+        Both links may move with q (e.g. one hand relative to the other, or an arm
+        relative to a mobile base); when the base does not, this is the global Jacobian
+        rotated into the base frame. The link's motion in the world written in the base
+        frame is instead blkdiag(R_B^T, R_B^T) @ get_global_link_geometric_jacobian(link, q),
+        with R_B = get_global_link_rotation(base_link, q).
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @param base_link Name of the base frame link.
         @return Geometric Jacobian.
         """
-
-        J = self.get_global_link_geometric_jacobian(link, q)
-
-        # Transform jacobian to given base link
-        R = self.get_global_link_rotation(base_link, q).T
-        O = cs.DM.zeros(3, 3)
-        K = cs.vertcat(
-            cs.horzcat(R, O),
-            cs.horzcat(O, R),
-        )
-        J = K @ J
-
-        return J
+        TL, JL = self._global_jacobian(link, q)
+        TB, JB = self._global_jacobian(base_link, q)
+        R = TB[:3, :3].T
+        r = TL[:3, 3] - TB[:3, 3]
+        Jv = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]  # v_L - v_B - w_B x r
+        Jw = JL[3:, :] - JB[3:, :]
+        return cs.vertcat(R @ Jv, R @ Jw)
 
     def get_link_geometric_jacobian_function(
         self,
@@ -1210,7 +1222,13 @@ class RobotModel(Model):
     def get_link_analytical_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Compute the analytical Jacobian matrix in a given base link.
+        """! Compute the analytical Jacobian matrix relative to a base link.
+
+        The derivative of [position; roll, pitch, yaw] of the link relative to the base link
+        with respect to q (the linear rows are those of get_link_geometric_jacobian).
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1286,7 +1304,7 @@ class RobotModel(Model):
     def get_link_linear_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the linear part of the geometric jacobian in a given base frame.
+        """! Get the linear part of the geometric jacobian relative to a base link, d(p_rel)/dq.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1359,6 +1377,10 @@ class RobotModel(Model):
     ) -> CasADiArrayType:
         """! Compute the angular part of the analytical Jacobian matrix in the global frame.
 
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
+
         @param link Name of the end-effector link.
         @param q Joint position array.
         @return Angular part of the analytical Jacobian.
@@ -1391,7 +1413,7 @@ class RobotModel(Model):
     def get_link_angular_geometric_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Get the angular part of the geometric jacobian in a given base frame.
+        """! Get the angular part of the geometric jacobian relative to a base link.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
@@ -1430,7 +1452,11 @@ class RobotModel(Model):
     def get_link_angular_analytical_jacobian(
         self, link: str, q: ArrayType, base_link: str
     ) -> CasADiArrayType:
-        """! Compute the angular part of the analytical Jacobian matrix in a given base frame.
+        """! Compute the angular part of the analytical Jacobian matrix relative to a base link.
+
+        The angular rows are the derivative of the roll-pitch-yaw angles from
+        get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
+        at a pitch of +-90 degrees.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
