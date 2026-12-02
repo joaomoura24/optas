@@ -194,6 +194,112 @@ class TestBoundedConstraints:
         assert isclose(F([0.2, 1.0]), [0.2, 0.8])
 
 
+class TestVariableBounds:
+    """Inequality rows on a single variable go to the solver as bounds lbx <= x <= ubx."""
+
+    @staticmethod
+    def build(cost=None):
+        builder = optas.OptimizationBuilder(T=1)
+        x = builder.add_decision_variables("x", 3)
+        lo = builder.add_parameter("lo", 2)
+        hi = builder.add_parameter("hi", 2)
+        t = builder.add_parameter("t", 3)
+        builder.add_cost_term("f", optas.sumsqr(x - t) if cost is None else cost(x, t))
+        builder.add_bound_inequality_constraint("box", lo, x[:2], hi)  # bounds
+        builder.add_leq_inequality_constraint("x0", 2.0 * x[0], 1.0)  # x0 <= 0.5
+        builder.add_leq_inequality_constraint("x2", -x[2], 3.0)  # a < 0: x2 >= -3
+        builder.add_leq_inequality_constraint("pair", x[0] + x[1], 1.0)  # rows
+        builder.add_equality_constraint("eq", x[2], 1.0)  # stays a row
+        builder.add_leq_inequality_constraint("nonlinear", x[1] ** 2, 4.0)
+        return builder
+
+    p = {"lo": [-1.0, -2.0], "hi": [1.0, 2.0], "t": [2.0, -3.0, -5.0]}
+
+    @staticmethod
+    def reference(opt, p):
+        """Solve with every constraint as a row."""
+        x, pv = opt.x, opt.p
+        S = cs.nlpsol(
+            "S",
+            "ipopt",
+            {"x": x, "p": pv, "f": opt.f(x, pv), "g": opt.con(x, pv)},
+            {"print_time": False, "ipopt.print_level": 0, "ipopt.tol": 1e-10},
+        )
+        pv = opt.parameters.dict2vec(p)
+        return S(x0=0, p=pv, lbg=opt.lbcon(pv), ubg=opt.ubcon(pv))["x"]
+
+    def test_split(self):
+        solver = optas.CasADiSolver(self.build().build()).setup("ipopt")
+        solver.reset_parameters(self.p)
+        assert solver._ng == 3  # pair, eq, nonlinear
+        assert isclose(solver._lbx, [-1.0, -2.0, -3.0])
+        assert isclose(solver._ubx, [0.5, 2.0, np.inf])  # x0: min(hi, 0.5)
+        # new bound parameters take effect
+        solver.reset_parameters({**self.p, "lo": [-0.1, -2.0]})
+        assert isclose(solver._lbx, [-0.1, -2.0, -3.0])
+
+    @pytest.mark.parametrize(
+        "solver_name", ["qpoases", "ipopt"] + ["daqp"] * cs.has_conic("daqp")
+    )
+    def test_same_solution(self, solver_name):
+        builder = optas.OptimizationBuilder(T=1)
+        if solver_name == "ipopt":  # a nonlinear cost
+            cost = lambda x, t: optas.sumsqr(x - t) + optas.sumsqr(optas.sin(x))
+        else:
+            cost = None
+        opt = self.build(cost).build()
+        if solver_name != "ipopt":  # QP solvers: without the nonlinear constraint
+            opt.constraint_rows.pop("nonlinear")
+            opt = optas.optimization.Optimization(
+                opt.decision_variables,
+                opt.parameters,
+                opt.cost_terms,
+                opt.constraint_rows,
+            )
+        options = {
+            "ipopt": {"print_time": False, "ipopt.print_level": 0, "ipopt.tol": 1e-10}
+        }
+        options.update(TestCodegen.options)
+        solver = optas.CasADiSolver(opt).setup(solver_name, options[solver_name])
+        for t in ([2.0, -3.0, -5.0], [-0.4, 0.3, 1.0], [0.1, 3.0, -1.0]):
+            p = {**self.p, "t": t}
+            solver.reset_parameters(p)
+            x = solver.solve()["x"]
+            assert solver.did_solve()
+            assert np.allclose(
+                np.asarray(x).ravel(),
+                np.asarray(self.reference(opt, p)).ravel(),
+                atol=1e-6,
+            )
+
+    def test_switch_off(self):
+        opt = self.build().build()
+        solver = optas.CasADiSolver(opt).setup("ipopt", variable_bounds=False)
+        solver.reset_parameters(self.p)
+        assert solver._ng == opt.ncon
+        assert np.isinf(np.asarray(solver._lbx)).all()
+        x = solver.solve()["x"]
+        assert np.allclose(
+            np.asarray(x).ravel(),
+            np.asarray(self.reference(opt, self.p)).ravel(),
+            atol=1e-6,
+        )
+
+    def test_only_bounds(self):
+        builder = optas.OptimizationBuilder(T=1)
+        x = builder.add_decision_variables("x", 2)
+        hi = builder.add_parameter("hi")
+        builder.add_cost_term("f", optas.sumsqr(x - 3.0))
+        builder.add_bound_inequality_constraint("box", -1.0, x, hi)
+        solver = optas.CasADiSolver(builder.build()).setup(
+            "qpoases", {"printLevel": "none"}
+        )
+        assert solver._ng == 0
+        solver.reset_parameters({"hi": 2.0})
+        assert isclose(solver.solve()["x"], [2.0, 2.0])
+        assert isclose(solver.to_function("F")(0.5), [0.5, 0.5])
+
+
 class TestEvaluate:
     @staticmethod
     def solver():
