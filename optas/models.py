@@ -9,7 +9,7 @@ import casadi as cs
 from typing import Callable, Optional, Union
 
 # https://pypi.org/project/urdf-parser-py
-from urdf_parser_py.urdf import URDF, Joint, Link, Pose
+from urdf_parser_py.urdf import URDF, Joint, JointLimit, Link, Pose
 
 from .spatialmath import *
 
@@ -185,6 +185,62 @@ class JointTypeNotSupported(NotImplementedError):
         super().__init__(msg)
 
 
+def _expand_planar(urdf: URDF) -> URDF:
+    """! Replace each planar joint by two prismatic joints and a continuous joint.
+
+    A planar joint moves its child in the plane normal to its axis. In its place in the
+    joint order come {name}_x and {name}_y (prismatic, along two orthogonal directions u
+    and v = axis x u in that plane) and {name}_theta (continuous, about the axis), chained
+    through the massless links {name}_x_link and {name}_y_link, so q holds (x, y, theta).
+    Positions are unlimited; the velocity and effort limits are copied to all three.
+
+    @param urdf The parsed URDF.
+    @return The URDF itself when it has no planar joint, otherwise a rebuilt copy.
+    """
+    if all(jnt.type != "planar" for jnt in urdf.joints):
+        return urdf
+
+    new = URDF(name=urdf.name)
+    for material in urdf.materials:
+        new.add_aggregate("material", material)
+    for link in urdf.links:
+        new.add_link(link)
+
+    for jnt in urdf.joints:
+        if jnt.type != "planar":
+            new.add_joint(jnt)
+            continue
+        n = unit(cs.DM(jnt.axis if jnt.axis is not None else [1.0, 0.0, 0.0]))
+        e = cs.DM.zeros(3)
+        e[min(range(3), key=lambda k: abs(float(n[k])))] = 1.0  # least aligned with n
+        u = unit(e - cs.dot(e, n) * n)
+        v = cs.cross(n, u)
+        limit = None
+        if jnt.limit is not None:
+            limit = JointLimit(effort=jnt.limit.effort, velocity=jnt.limit.velocity)
+        x_link, y_link = f"{jnt.name}_x_link", f"{jnt.name}_y_link"
+        new.add_link(Link(name=x_link))
+        new.add_link(Link(name=y_link))
+        parts = [
+            ("x", "prismatic", jnt.parent, x_link, u, jnt.origin),
+            ("y", "prismatic", x_link, y_link, v, None),
+            ("theta", "continuous", y_link, jnt.child, n, None),
+        ]
+        for suffix, joint_type, parent, child, axis, origin in parts:
+            new.add_joint(
+                Joint(
+                    name=f"{jnt.name}_{suffix}",
+                    parent=parent,
+                    child=child,
+                    joint_type=joint_type,
+                    axis=axis.full().ravel().tolist(),
+                    origin=origin,
+                    limit=limit,
+                )
+            )
+    return new
+
+
 class RobotModel(Model):
     """! A class that defines a robot model. Many methods here model the robot kinematics."""
 
@@ -247,6 +303,7 @@ class RobotModel(Model):
         assert (
             self.urdf is not None
         ), "You need to supply a urdf, either through filename or as a string"
+        self.urdf = _expand_planar(self.urdf)
 
         # Setup joint limits, joint position/velocity limits
 
@@ -321,7 +378,7 @@ class RobotModel(Model):
         @param joint The joint instance from the URDF.
         @return The lower limit, when undefined the value -1e9 is returned.
         """
-        if joint.limit is None:
+        if joint.limit is None or joint.limit.lower is None:
             return -1e9
         return joint.limit.lower
 
@@ -331,7 +388,7 @@ class RobotModel(Model):
         @param joint The joint instance from the URDF.
         @return The upper limit, when undefined the value 1e9 is returned.
         """
-        if joint.limit is None:
+        if joint.limit is None or joint.limit.upper is None:
             return 1e9
         return joint.limit.upper
 
@@ -495,12 +552,17 @@ class RobotModel(Model):
         for jnt in self.urdf.joints:
             if jnt.type == "fixed":
                 continue
-            if jnt.type == "continuous" or jnt.limit is None:
+            lim = jnt.limit
+            if (
+                jnt.type == "continuous"
+                or lim is None
+                or None in (lim.lower, lim.upper)
+            ):
                 lo.append(-pi)
                 hi.append(pi)
             else:
-                lo.append(jnt.limit.lower)
-                hi.append(jnt.limit.upper)
+                lo.append(lim.lower)
+                hi.append(lim.upper)
 
         box = [(i, lim) for i, lim in enumerate((xlim, ylim, zlim)) if lim is not None]
         pos = []

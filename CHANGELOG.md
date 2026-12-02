@@ -48,6 +48,11 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - Removed: `get_model_parameters`, `get_model_parameter`, `get_robot_states_and_parameters`, `state_optimized_name`, `state_parameter_name`, `extract_optimized_dimensions`, `extract_parameter_dimensions`, `num_opt_joints`, `num_param_joints`, the `optimized_joint_*` and `parameter_joint_*` names and indexes, and the `*_optimized_joint_limits`.
 - To migrate: build the robot without `param_joints`, use `get_model_states` instead of `get_robot_states_and_parameters`, pass full-size values (no `extract_*_dimensions`), and fix the other joints, e.g. `q_fixed = builder.add_parameter("q_fixed", len(joints))`, `builder.fix_joints(name, joints, q_fixed)`, then `reset_parameters({"q_fixed": ...})`; for velocities, `builder.fix_joints(name, joints, 0.0, time_deriv=1)`.
 
+### Planar joints
+
+- URDF `planar` joints are supported: each one becomes, at load time, the joints `{name}_x` and `{name}_y` (prismatic, in the plane normal to its axis) and `{name}_theta` (continuous, about its axis), so `q` holds (x, y, theta) and the kinematics, Jacobians and `rnea` work as for any other joint. `floating` joints are not supported.
+- Joints whose `<limit>` has no `lower`/`upper` (e.g. only `velocity`) are treated as unlimited instead of failing.
+
 ### Fixes
 
 - `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.
