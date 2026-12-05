@@ -1707,6 +1707,91 @@ class RobotModel(Model):
         "log",
     )
 
+    def _kind_jacobian(self, prefix: str, kind: str, R_target: Optional[ArrayType]):
+        """! The method <prefix>_<kind>_jacobian and the extra arguments it takes."""
+        assert kind in self.JACOBIAN_KINDS, f"kind must be one of {self.JACOBIAN_KINDS}"
+        assert R_target is None or kind == "log", 'R_target is for the "log" kind'
+        args = () if R_target is None else (R_target,)
+        return getattr(self, f"{prefix}_{kind}_jacobian"), args
+
+    def get_global_link_jacobian(
+        self,
+        link: str,
+        q: ArrayType,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Jacobian of a link in the global frame, of the given kind.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param kind One of JACOBIAN_KINDS, the Jacobian of get_global_link_<kind>_jacobian: "geometric" (default, [linear; angular velocity]), "analytical" ([linear; roll-pitch-yaw rates]), "linear", "angular_geometric", "angular_analytical" or "log".
+        @param R_target Target rotation matrix of the "log" kind, see get_global_link_log.
+        @return Jacobian (6-by-ndof for geometric and analytical, 3-by-ndof otherwise).
+        """
+        method, args = self._kind_jacobian("get_global_link", kind, R_target)
+        return method(link, q, *args)
+
+    def get_global_link_jacobian_function(
+        self,
+        link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes a Jacobian in the global frame (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param kind Jacobian kind, see get_global_link_jacobian.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of q. If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_global_link_jacobian, kind=kind)
+        return self.make_function("J", link, method, n=n, numpy_output=numpy_output)
+
+    def get_link_jacobian(
+        self,
+        link: str,
+        q: ArrayType,
+        base_link: str,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Jacobian of a link relative to a base link, of the given kind.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian (the Jacobian of get_link_<kind>_jacobian).
+        @param R_target Target rotation matrix of the "log" kind, see get_link_log.
+        @return Jacobian (6-by-ndof for geometric and analytical, 3-by-ndof otherwise).
+        """
+        method, args = self._kind_jacobian("get_link", kind, R_target)
+        return method(link, q, base_link, *args)
+
+    def get_link_jacobian_function(
+        self,
+        link: str,
+        base_link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes a Jacobian relative to a base link (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of q. If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_link_jacobian, kind=kind)
+        return self.make_function(
+            "J", link, method, n=n, base_link=base_link, numpy_output=numpy_output
+        )
+
     def _jacobian_dot(
         self,
         link: str,

@@ -823,6 +823,32 @@ class TestJacobianDerivatives:
             assert isclose(get["dJdq"](Q, DQ).full()[:, i], dJdq[i])
             assert isclose(get["H"](Q)[i].full(), H[i])
 
+    @pytest.mark.parametrize(
+        "kind,target", [(k, False) for k in KINDS] + [("log", True)]
+    )
+    @pytest.mark.parametrize("frame", ["global", "relative"])
+    def test_jacobian_kind(self, frame, kind, target):
+        # get_*_link_jacobian(..., kind) and its _function versions give the Jacobian of
+        # get_*_link_<kind>_jacobian, also for trajectories
+        model, link, base, R_target, get, _ = self.setup(
+            "kuka_lwr", frame, kind, target
+        )
+        if frame == "global":
+            J = lambda q: model.get_global_link_jacobian(link, q, kind, R_target)
+            fun = lambda n: model.get_global_link_jacobian_function(link, kind, n=n)
+        else:
+            J = lambda q: model.get_link_jacobian(link, q, base, kind, R_target)
+            fun = lambda n: model.get_link_jacobian_function(link, base, kind, n=n)
+        Q = np.random.uniform(-1, 1, (model.ndof, 3))
+        expected = [get["J"](Q[:, i]).full() for i in range(3)]
+        for i in range(3):
+            assert isclose(J(Q[:, i]).full(), expected[i])
+            assert isclose(J(Q)[i].full(), expected[i])
+            if not target:
+                assert isclose(fun(1)(Q[:, i]).full(), expected[i])
+                assert isclose(fun(3)(Q)[i].full(), expected[i])
+        assert isinstance(J(optas.SX.sym("q", model.ndof)), optas.SX)
+
     def test_numpy_output(self):
         model = optas.RobotModel(urdf_filename=str(self.ROBOTS["kuka_lwr"][0]))
         link, q, dq = "end_effector", np.zeros(model.ndof), np.ones(model.ndof)
@@ -838,6 +864,12 @@ class TestJacobianDerivatives:
         model = optas.RobotModel(urdf_filename=str(self.ROBOTS["planar"][0]))
         with pytest.raises(AssertionError, match="kind must be one of"):
             model.get_global_link_jacobian_hessian("arm2", np.zeros(model.ndof), "rpy")
+        with pytest.raises(AssertionError, match="kind must be one of"):
+            model.get_link_jacobian("arm2", np.zeros(model.ndof), "chassis", "rpy")
+        with pytest.raises(AssertionError, match="R_target is for"):
+            model.get_global_link_jacobian(
+                "arm2", np.zeros(model.ndof), R_target=np.eye(3)
+            )
 
 
 class TestPlanarJoint:
