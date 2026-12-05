@@ -1,6 +1,7 @@
 """! @brief This is a partial port to Python/CasADi, with some modifications and additions, of the Spatial Math Toolbox for MATLAB. See the following. https://github.com/petercorke/spatialmath-matlab"""
 
 import functools
+import inspect
 import casadi as cs
 from casadi import sin, cos, vec
 from typing import List, Dict, Tuple, Union, Callable
@@ -26,45 +27,30 @@ def arrayify_args(fun: Callable) -> Callable:
     """
 
     _arraylike_types = (cs.DM, cs.SX, list, tuple, cs.np.ndarray, float, int)
+    params = inspect.signature(fun).parameters
+    positional = [
+        name
+        for name, p in params.items()
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    array_defaults = {
+        name: p.default
+        for name, p in params.items()
+        if isinstance(p.default, _arraylike_types)
+    }
 
-    def _handle_arraylike_args(args, handle):
-        """Helper method that applies the handle to array like arguments."""
-        args_out = []
-
-        for a in args:
-            if isinstance(a, _arraylike_types):
-                args_out.append(handle(a))
-            else:
-                args_out.append(a)
-        return args_out
-
-    def _handle_arraylike_kwargs(kwargs, handle, default_kwargs):
-        kwargs_out = {}
-
-        for label, value in kwargs.items():
-            if isinstance(value, _arraylike_types):
-                kwargs_out[label] = handle(value)
-            else:
-                kwargs_out[label] = value
-
-        for label, default_value in default_kwargs.items():
-            if label not in kwargs_out and isinstance(default_value, _arraylike_types):
-                kwargs_out[label] = handle(default_value)
-
-        return kwargs_out
+    def handle(a):
+        return cs.horzcat(a) if isinstance(a, _arraylike_types) else a
 
     @functools.wraps(fun)
     def wrap(*args, **kwargs):
-        # Extract default values for kwargs from fun
-        arg_names = fun.__code__.co_varnames[: fun.__code__.co_argcount]
-        arg_defaults = fun.__defaults__
-        if arg_defaults is not None:
-            default_kwargs = dict(zip(arg_names[-len(arg_defaults) :], arg_defaults))
-        else:
-            default_kwargs = {}
-
-        args_use = _handle_arraylike_args(args, cs.horzcat)
-        kwargs_use = _handle_arraylike_kwargs(kwargs, cs.horzcat, default_kwargs)
+        args_use = [handle(a) for a in args]
+        kwargs_use = {label: handle(value) for label, value in kwargs.items()}
+        # Array-like defaults of the arguments not passed, positionally or by name
+        passed = set(positional[: len(args)]) | kwargs.keys()
+        for label, default in array_defaults.items():
+            if label not in passed:
+                kwargs_use[label] = cs.horzcat(default)
         return fun(*args_use, **kwargs_use)
 
     return wrap
@@ -159,6 +145,19 @@ def rpy_rate_matrix(rpy: ArrayType) -> CasADiArrayType:
         )
         / cp
     )
+
+
+@arrayify_args
+def r2rpy(R: ArrayType) -> CasADiArrayType:
+    """! Roll-pitch-yaw angles of a rotation matrix, the inverse of rpy2r(rpy) (R = Rz(yaw) Ry(pitch) Rx(roll)).
+
+    The pitch is in [-pi/2, pi/2]; at +-pi/2 (gimbal lock) roll and yaw are not unique.
+
+    @param R Rotation matrix (3-by-3).
+    @return Roll-Pitch-Yaw angles in radians (3-by-1).
+    """
+    pitch = cs.atan2(-R[2, 0], cs.sqrt(R[0, 0] ** 2 + R[1, 0] ** 2))
+    return cs.vertcat(cs.atan2(R[2, 1], R[2, 2]), pitch, cs.atan2(R[1, 0], R[0, 0]))
 
 
 def vec_jacobian(fun: Callable, x: ArrayType) -> CasADiArrayType:
@@ -306,7 +305,7 @@ def skew(v: ArrayType) -> CasADiArrayType:
             cs.horzcat(-v[1], v[0], 0.0),
         )
     else:
-        raise ValueError(f"expecting a scalar or 3-vector")
+        raise ValueError("expecting a scalar or 3-vector")
 
 
 @arrayify_args

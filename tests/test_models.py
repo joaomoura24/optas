@@ -3,7 +3,6 @@ import pytest
 import optas
 import pathlib
 import numpy as np
-import scipy.linalg as linalg
 import urdf_parser_py.urdf as urdf
 from scipy.spatial.transform import Rotation as Rot
 from .tester_robot_model import RobotModelTester
@@ -213,7 +212,7 @@ class TestRobotModel:
 
     def test_init(self):
         with pytest.raises(AssertionError):
-            model = optas.RobotModel()
+            optas.RobotModel()
 
     def test_get_urdf(self):
         assert isinstance(self.model.get_urdf(), urdf.Robot)
@@ -266,7 +265,7 @@ class TestRobotModel:
             limit = self.model.get_joint_lower_limit(joint)
             assert isclose(limit, expected_limit)
 
-    def test_get_joint_lower_limit(self):
+    def test_get_joint_upper_limit(self):
         joint_null = urdf.Joint()
         assert isclose(self.model.get_joint_upper_limit(joint_null), 1e9)
 

@@ -1169,15 +1169,14 @@ class RobotModel(Model):
         The angular rows are the derivative of the roll-pitch-yaw angles from
         get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
         at a pitch of +-90 degrees.
+        They are rpy_rate_matrix(rpy) times the angular rows of the geometric Jacobian.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @return Analytic Jacobian.
         """
-        return cs.vertcat(
-            self.get_global_link_linear_jacobian(link, q),
-            self.get_global_link_angular_analytical_jacobian(link, q),
-        )
+        T, J, _ = self._global_jacobian(link, q)
+        return self._analytical_jacobian(T[:3, :3], J)
 
     def get_global_link_analytical_jacobian_function(
         self,
@@ -1200,6 +1199,21 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
+    def _link_jacobian(self, link: str, q: ArrayType, base_link: str):
+        """! Rotation and geometric Jacobian of a link relative to a base link."""
+        TL, JL, _ = self._global_jacobian(link, q)
+        TB, JB, _ = self._global_jacobian(base_link, q)
+        R = TB[:3, :3].T
+        r = TL[:3, 3] - TB[:3, 3]
+        Jv = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]  # v_L - v_B - w_B x r
+        Jw = JL[3:, :] - JB[3:, :]
+        return R @ TL[:3, :3], cs.vertcat(R @ Jv, R @ Jw)
+
+    @staticmethod
+    def _analytical_jacobian(R: CasADiArrayType, J: CasADiArrayType):
+        """! [linear; roll-pitch-yaw rates] from the rotation R and geometric Jacobian J."""
+        return cs.vertcat(J[:3, :], rpy_rate_matrix(r2rpy(R)) @ J[3:, :])
+
     @arrayify_args
     @listify_output
     def get_link_geometric_jacobian(
@@ -1221,13 +1235,7 @@ class RobotModel(Model):
         @param base_link Name of the base frame link.
         @return Geometric Jacobian.
         """
-        TL, JL, _ = self._global_jacobian(link, q)
-        TB, JB, _ = self._global_jacobian(base_link, q)
-        R = TB[:3, :3].T
-        r = TL[:3, 3] - TB[:3, 3]
-        Jv = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]  # v_L - v_B - w_B x r
-        Jw = JL[3:, :] - JB[3:, :]
-        return cs.vertcat(R @ Jv, R @ Jw)
+        return self._link_jacobian(link, q, base_link)[1]
 
     def get_link_geometric_jacobian_function(
         self,
@@ -1265,16 +1273,14 @@ class RobotModel(Model):
         The angular rows are the derivative of the roll-pitch-yaw angles from
         get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
         at a pitch of +-90 degrees.
+        They are rpy_rate_matrix(rpy) times the angular rows of the geometric Jacobian.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @param base_link Name of the base frame link.
         @return Analytic Jacobian.
         """
-        return cs.vertcat(
-            self.get_link_linear_jacobian(link, q, base_link),
-            self.get_link_angular_analytical_jacobian(link, q, base_link),
-        )
+        return self._analytical_jacobian(*self._link_jacobian(link, q, base_link))
 
     def get_link_analytical_jacobian_function(
         self,
@@ -1416,12 +1422,13 @@ class RobotModel(Model):
         The angular rows are the derivative of the roll-pitch-yaw angles from
         get_global_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
         at a pitch of +-90 degrees.
+        They are rpy_rate_matrix(rpy) times the angular rows of the geometric Jacobian.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @return Angular part of the analytical Jacobian.
         """
-        return self.get_link_angular_analytical_jacobian(link, q, self.get_root_link())
+        return self.get_global_link_analytical_jacobian(link, q)[3:, :]
 
     def get_global_link_angular_analytical_jacobian_function(
         self,
@@ -1493,22 +1500,14 @@ class RobotModel(Model):
         The angular rows are the derivative of the roll-pitch-yaw angles from
         get_link_rpy (R = Rz(yaw) Ry(pitch) Rx(roll), about fixed axes), which is singular
         at a pitch of +-90 degrees.
+        They are rpy_rate_matrix(rpy) times the angular rows of the geometric Jacobian.
 
         @param link Name of the end-effector link.
         @param q Joint position array.
         @param base_link Name of the base frame link.
         @return Angular part of the analytical Jacobian.
         """
-
-        # Compute rpy derivative Ja
-        q_sym = cs.SX.sym("q_sym", self.ndof)
-        rpy = self.get_link_rpy(link, q_sym, base_link)
-        Ja = cs.jacobian(rpy, q_sym)
-
-        # Functionize Ja
-        Ja = cs.Function("Ja", [q_sym], [Ja])
-
-        return Ja(q)
+        return self.get_link_analytical_jacobian(link, q, base_link)[3:, :]
 
     def get_link_angular_analytical_jacobian_function(
         self,
@@ -1829,7 +1828,7 @@ class RobotModel(Model):
             W = JL[3:, :] - JB[3:, :]
             R, J = RB @ R, cs.vertcat(RB @ A, RB @ W)
         if kind.endswith("analytical"):  # Ja = E Jw, with d(rpy)/dt = E w
-            rpy = self.get_link_rpy(link, q, base_link or self.get_root_link())
+            rpy = r2rpy(R)
             E, dE_drpy = rpy_rate_matrix(rpy), vec_jacobian(rpy_rate_matrix, rpy)
         elif kind == "log":  # J_log = jlog3(e) R^T Jw, with de/dt = J_log dq
             e = log3(R if R_target is None else R_target.T @ R)

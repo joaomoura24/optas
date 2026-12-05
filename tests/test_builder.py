@@ -12,7 +12,7 @@ def nrows(builder):
 class Test_OptimizationBuilder:
     def test_init_null_input(self):
         with pytest.raises(TypeError):
-            builder = optas.OptimizationBuilder()
+            optas.OptimizationBuilder()
 
     def test_init_no_models(self):
         T = 10

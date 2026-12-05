@@ -85,6 +85,22 @@ class Test_arrayify_args:
         decorated_method = optas.arrayify_args(_test_method)
         decorated_method(optas.DM([1, 2]), np.array([3, 4]))
 
+    def test_positional_defaults(self):
+        # Arguments with array-like defaults can be passed positionally or by name,
+        # for functions and bound methods
+        for method in (_test_method, self._test_cls_method):
+            decorated_method = optas.arrayify_args(method)
+            decorated_method(1, 2, "c", [4], (5,), 6.0, 7)
+            decorated_method(1, 2, "c", [4], g=7)
+
+    def test_passed_values(self):
+        f = optas.arrayify_args(
+            lambda a, b=[1, 2]: [to_numpy(x).flatten() for x in (a, b)]
+        )
+        a, b = f([3], [4, 5])
+        assert isclose(a, [3]) and isclose(b, [4, 5])
+        assert isclose(f(0)[1], [1, 2]) and isclose(f(0, b=[6])[1], [6])
+
 
 class Test_I3:
     def test_output_type(self):
@@ -203,6 +219,29 @@ class Test_rpy_rate_matrix:
 
     def test_symbolic_output(self):
         assert isinstance(optas.rpy_rate_matrix(optas.SX.sym("rpy", 3)), optas.SX)
+
+
+class Test_r2rpy:
+    def test_inverse_of_rpy2r(self):
+        # rpy2r(r2rpy(R)) = R, with the angles of scipy and Quaternion.getrpy
+        for _ in range(NUM_RANDOM):
+            R = Rot.random().as_matrix()
+            rpy = optas.r2rpy(R).full().flatten()
+            assert isclose(optas.rpy2r(rpy).full(), R)
+            assert isclose(rpy, Rot.from_matrix(R).as_euler("xyz"))
+            quat = optas.Quaternion(*Rot.from_matrix(R).as_quat())
+            assert isclose(rpy, quat.getrpy().full().flatten())
+
+    def test_gimbal_lock(self):
+        # pitch of +-90 degrees: a valid pitch, and roll/yaw that reproduce R
+        for sign in (1, -1):
+            R = optas.rpy2r([0.3, sign * np.pi / 2, -0.5]).full()
+            rpy = optas.r2rpy(R).full().flatten()
+            assert isclose(rpy[1], sign * np.pi / 2)
+            assert isclose(optas.rpy2r(rpy).full(), R)
+
+    def test_symbolic_output(self):
+        assert isinstance(optas.r2rpy(optas.SX.sym("R", 3, 3)), optas.SX)
 
 
 def test_vec_jacobian():
@@ -357,7 +396,7 @@ class Test_skew:
         for _ in range(NUM_RANDOM):
             v = random_vector(n=np.random.randint(4, 100))
             with pytest.raises(ValueError):
-                S = optas.skew(v)
+                optas.skew(v)
 
     def test_correct_output(self):
         for _ in range(NUM_RANDOM):
