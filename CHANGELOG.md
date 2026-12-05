@@ -58,6 +58,12 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `log3(R)` (rotation vector of a rotation matrix) and `jlog3(e)` (Jacobian of the log map) in `spatialmath`, smooth at zero rotation.
 - `get_global_link_log(link, q, R_target=None)` and `get_global_link_log_jacobian` give the link orientation as a rotation vector (with `R_target`, the orientation error from the target) and its Jacobian `jlog3(e) @ R.T @ J_w`; `get_link_log` and `get_link_log_jacobian` do the same relative to a base link, and all four have `_function` versions (without a target). For orientation tracking they replace roll-pitch-yaw, which is singular at a pitch of ±90°.
 
+### Jacobian time derivatives and dJ/dq
+
+- `get_global_link_jacobian_dot(link, q, dq, kind="geometric", R_target=None)` gives dJ/dt, `get_global_link_jacobian_dot_times_dq` the product dJ/dt dq (the task acceleration at zero joint acceleration, as in J ddq + dJ/dt dq) without forming dJ/dt, and `get_global_link_jacobian_hessian(link, q, kind=...)` gives dJ/dq as the blocks [dJ/dq_0, ..., dJ/dq_(n-1)]. `kind` is any Jacobian of the model: `geometric`, `analytical`, `linear`, `angular_geometric`, `angular_analytical` or `log` (with `R_target`). `get_link_jacobian_dot`, `get_link_jacobian_dot_times_dq` and `get_link_jacobian_hessian` do the same relative to a base link, and all six have `_function` versions, of `(q, dq)` for the first two.
+- They are computed in closed form from the chain of joints (cross products of the Jacobian columns) instead of by differentiating the Jacobian. For the KUKA end effector, dJ/dt dq takes 1.2 to 4.8 us instead of 1.4 to 15.4 us, and dJ/dq 1.7 to 8.5 us instead of 1.8 to 42 us (the largest gains for the analytical Jacobian).
+- `rpy_rate_matrix(rpy)` (angular velocity to roll-pitch-yaw rates) and `vec_jacobian(fun, x)` in `spatialmath`; `listify_output(n_states=2)` splits a trajectory of `dq` as well as `q`.
+
 ### Fixes
 
 - `get_link_transform` (and the functions built on it) gave `T_link @ inv(T_base)` instead of `inv(T_base) @ T_link`, so link poses relative to a base link were wrong.

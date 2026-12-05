@@ -14,11 +14,17 @@ from urdf_parser_py.urdf import URDF, Joint, JointLimit, Link, Pose
 from .spatialmath import *
 
 
-def listify_output(fun: Callable) -> Callable:
+def listify_output(fun: Callable = None, *, n_states: int = 1) -> Callable:
     """! Decorator that handles the output of Model methods.
 
+    Used as @listify_output, or as @listify_output(n_states=2) for a method that takes
+    a joint velocity right after q (e.g. q, dq), given with as many columns as q.
+
     @param fun A method from a Model sub-class.
+    @param n_states Number of joint state arguments, starting with q.
     """
+    if fun is None:
+        return functools.partial(listify_output, n_states=n_states)
 
     @functools.wraps(fun)
     def listify(*args, **kwargs):
@@ -28,13 +34,17 @@ def listify_output(fun: Callable) -> Callable:
         output = None
         if len(args) > 1:
             q = args[2]  # joint states are always given at index 2
+            states = args[2 : 2 + n_states]
 
             # Check if q is a trajectory
             if q.shape[1] > 1:
+                assert all(
+                    s.shape[1] == q.shape[1] for s in states
+                ), "joint states must have the same number of columns"
                 # Convert output to list
                 output = []
                 for i in range(q.shape[1]):
-                    args_ = [args[0], args[1], q[:, i]] + args[3:]
+                    args_ = args[:2] + [s[:, i] for s in states] + args[2 + n_states :]
                     output.append(fun(*args_, **kwargs))
 
                 # Merge list when elements are vectors
@@ -609,17 +619,20 @@ class RobotModel(Model):
         base_link: Union[None, str] = None,
         axis: Union[None, cs.DM] = None,
         numpy_output=False,
+        dq: bool = False,
     ):
         """! Automate function generation. This is an internal function for the RobotModel class and <b>SHOULD NOT</b> be used."""
-        q = cs.SX.sym("q", self.ndof)
-        args = [link, q]
+        states = [cs.SX.sym("q", self.ndof)]
+        if dq:
+            states.append(cs.SX.sym("dq", self.ndof))
+        args = [link] + states
         if axis is not None:
             args.append(axis)
         kwargs = {}
         if base_link is not None:
             kwargs["base_link"] = base_link
         out = method(*args, **kwargs)
-        F = cs.Function(label, [q], [out])
+        F = cs.Function(label, states, [out])
 
         class ListFunction:
             def __init__(self, F, n):
@@ -627,11 +640,12 @@ class RobotModel(Model):
                 self.n = n
 
             @arrayify_args
-            def __call__(self, Q):
-                assert (
-                    Q.shape[1] == self.n
-                ), f"expected input with {self.n} columns, got {Q.shape[0]}-by-{Q.shape[1]}"
-                return [self.F(q) for q in cs.horzsplit(Q)]
+            def __call__(self, *Q):
+                for X in Q:
+                    assert (
+                        X.shape[1] == self.n
+                    ), f"expected input with {self.n} columns, got {X.shape[0]}-by-{X.shape[1]}"
+                return [self.F(*x) for x in zip(*map(cs.horzsplit, Q))]
 
             def size_in(self, i):
                 return self.F.size_in(i)
@@ -681,17 +695,17 @@ class RobotModel(Model):
                     else:
                         return fout
 
-                def _call_list(self, Q):
-                    return [self.handle(fout.toarray()) for fout in self.F(Q)]
+                def _call_list(self, *Q):
+                    return [self.handle(fout.toarray()) for fout in self.F(*Q)]
 
-                def _call(self, q):
-                    return self.handle(self.F(q).toarray())
+                def _call(self, *q):
+                    return self.handle(self.F(*q).toarray())
 
-                def __call__(self, q):
-                    assert not isinstance(
-                        q, cs.SX
+                def __call__(self, *q):
+                    assert not any(
+                        isinstance(x, cs.SX) for x in q
                     ), "numpy_output=False was specified, you can not pass symbolic variables"
-                    return self.call(q)
+                    return self.call(*q)
 
             F = NumpyOutputFunction(F)
 
@@ -1090,7 +1104,7 @@ class RobotModel(Model):
         return self._global_jacobian(link, q)[1]
 
     def _global_jacobian(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType]:
-        """! The global link transform and geometric Jacobian, from one walk along the chain."""
+        """! The global link transform, geometric Jacobian, and the indices in q of the joints from the root to the link, from one walk along the chain."""
         T, joints = self._chain(link, q)
         e = T[:3, 3]
         columns = [cs.DM.zeros(6)] * self.ndof  # zero for joints outside the chain
@@ -1099,7 +1113,29 @@ class RobotModel(Model):
                 columns[index] = cs.vertcat(z, cs.DM.zeros(3))
             else:
                 columns[index] = cs.vertcat(cs.cross(z, e - p), z)
-        return T, cs.horzcat(*columns)
+        return T, cs.horzcat(*columns), [index for _, index, _, _ in joints]
+
+    @staticmethod
+    def _global_jacobian_dot(J: CasADiArrayType, chain: List[int], dq: ArrayType):
+        """! Time derivative of a global geometric Jacobian J for the joint velocity dq.
+
+        Column i is [w x Jv_i + Jw_i x v; w x Jw_i], with w the angular velocity of the
+        frame before joint i and v the velocity of the link origin due to joint i and the
+        joints after it (Jw_i = 0 for a prismatic joint). It is linear in dq: with dq the
+        k-th unit vector it is dJ/dq_k.
+
+        @param J Global geometric Jacobian of the link.
+        @param chain Indices in q of the joints from the root to the link.
+        @param dq Joint velocity array.
+        @return Time derivative of J.
+        """
+        columns = [cs.DM.zeros(6)] * J.shape[1]
+        w, v = cs.DM.zeros(3), J[:3, :] @ dq
+        for i in chain:
+            Jv, Jw = J[:3, i], J[3:, i]
+            columns[i] = cs.vertcat(cs.cross(w, Jv) + cs.cross(Jw, v), cs.cross(w, Jw))
+            w, v = w + Jw * dq[i], v - Jv * dq[i]
+        return cs.horzcat(*columns)
 
     def get_global_link_geometric_jacobian_function(
         self,
@@ -1185,8 +1221,8 @@ class RobotModel(Model):
         @param base_link Name of the base frame link.
         @return Geometric Jacobian.
         """
-        TL, JL = self._global_jacobian(link, q)
-        TB, JB = self._global_jacobian(base_link, q)
+        TL, JL, _ = self._global_jacobian(link, q)
+        TB, JB, _ = self._global_jacobian(base_link, q)
         R = TB[:3, :3].T
         r = TL[:3, 3] - TB[:3, 3]
         Jv = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]  # v_L - v_B - w_B x r
@@ -1549,7 +1585,7 @@ class RobotModel(Model):
         @param R_target Target rotation matrix (3-by-3) in the global frame. Default is the identity.
         @return Jacobian (3-by-ndof).
         """
-        T, J = self._global_jacobian(link, q)
+        T, J, _ = self._global_jacobian(link, q)
         R = T[:3, :3]
         e = log3(R if R_target is None else R_target.T @ R)
         return jlog3(e) @ R.T @ J[3:, :]
@@ -1660,6 +1696,374 @@ class RobotModel(Model):
             base_link=base_link,
             n=n,
             numpy_output=numpy_output,
+        )
+
+    JACOBIAN_KINDS = (
+        "geometric",
+        "analytical",
+        "linear",
+        "angular_geometric",
+        "angular_analytical",
+        "log",
+    )
+
+    def _jacobian_dot(
+        self,
+        link: str,
+        q: ArrayType,
+        base_link: Optional[str],
+        kind: str,
+        R_target: Optional[ArrayType],
+        times_dq: bool,
+    ) -> Callable:
+        """! Time derivative of a Jacobian, as a function of the joint velocity dq.
+
+        Everything that depends only on q is computed once, so the returned function can
+        be called for several dq (e.g. the unit vectors, for dJ/dq). It returns dJ/dt, or
+        dJ/dt @ dq when times_dq is true: then each matrix is multiplied by dq before
+        the products, which is cheaper than forming dJ/dt.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param base_link Name of the base frame link, or None for the global frame.
+        @param kind One of JACOBIAN_KINDS: the Jacobian of get_*_link_<kind>_jacobian.
+        @param R_target Target rotation matrix of the log kind, see get_*_link_log.
+        @param times_dq When true, the function returns dJ/dt @ dq.
+        @return Function of dq.
+        """
+        assert kind in self.JACOBIAN_KINDS, f"kind must be one of {self.JACOBIAN_KINDS}"
+        # The geometric Jacobian J of the link (relative to the base link if given) and
+        # the rotation R of the link in that frame; and the parts of the derivative that
+        # depend only on q
+        TL, JL, chain_L = self._global_jacobian(link, q)
+        R, J = TL[:3, :3], JL
+        if base_link is not None:
+            TB, JB, chain_B = self._global_jacobian(base_link, q)
+            RB, r = TB[:3, :3].T, TL[:3, 3] - TB[:3, 3]
+            A = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]
+            W = JL[3:, :] - JB[3:, :]
+            R, J = RB @ R, cs.vertcat(RB @ A, RB @ W)
+        if kind.endswith("analytical"):  # Ja = E Jw, with d(rpy)/dt = E w
+            rpy = self.get_link_rpy(link, q, base_link or self.get_root_link())
+            E, dE_drpy = rpy_rate_matrix(rpy), vec_jacobian(rpy_rate_matrix, rpy)
+        elif kind == "log":  # J_log = jlog3(e) R^T Jw, with de/dt = J_log dq
+            e = log3(R if R_target is None else R_target.T @ R)
+            M, dM_de, RJw = jlog3(e) @ R.T, vec_jacobian(jlog3, e), R.T @ J[3:, :]
+
+        def jacobian_dot(dq):
+            P = (lambda X: X @ dq) if times_dq else (lambda X: X)
+            w = J[3:, :] @ dq  # angular velocity of the link (in the base frame)
+            dJ = P(self._global_jacobian_dot(JL, chain_L, dq))
+            if base_link is not None:  # product rule, d(R_B^T)/dt = -R_B^T skew(w_B)
+                dJB = P(self._global_jacobian_dot(JB, chain_B, dq))
+                wB, dr = JB[3:, :] @ dq, (JL[:3, :] - JB[:3, :]) @ dq
+                dA = dJ[:3, :] - dJB[:3, :] + skew(dr) @ P(JB[3:, :])
+                dA += skew(r) @ dJB[3:, :] - skew(wB) @ P(A)
+                dW = dJ[3:, :] - dJB[3:, :] - skew(wB) @ P(W)
+                dJ = cs.vertcat(RB @ dA, RB @ dW)
+
+            if kind == "geometric":
+                return dJ
+            if kind == "linear":
+                return dJ[:3, :]
+            if kind == "angular_geometric":
+                return dJ[3:, :]
+            if kind == "log":
+                dRJw = dJ[3:, :] - skew(w) @ P(J[3:, :])  # R d(R^T Jw)/dt
+                return cs.reshape(dM_de @ (M @ w), 3, 3) @ P(RJw) + M @ dRJw
+            dE = cs.reshape(dE_drpy @ (E @ w), 3, 3)
+            dJa = dE @ P(J[3:, :]) + E @ dJ[3:, :]
+            return dJa if kind == "angular_analytical" else cs.vertcat(dJ[:3, :], dJa)
+
+        return jacobian_dot
+
+    def _jacobian_hessian(self, link, q, base_link, kind, R_target):
+        """! dJ/dq as [dJ/dq_0, ..., dJ/dq_(ndof-1)], from _jacobian_dot with dq the unit vectors."""
+        jacobian_dot = self._jacobian_dot(link, q, base_link, kind, R_target, False)
+        I = cs.DM.eye(self.ndof)
+        return cs.horzcat(*[jacobian_dot(I[:, k]) for k in range(self.ndof)])
+
+    @arrayify_args
+    @listify_output(n_states=2)
+    def get_global_link_jacobian_dot(
+        self,
+        link: str,
+        q: ArrayType,
+        dq: ArrayType,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Time derivative dJ/dt of a Jacobian in the global frame.
+
+        Used in acceleration-level tasks, where the task acceleration is
+        J ddq + dJ/dt dq. When only dJ/dt dq is needed, get_global_link_jacobian_dot_times_dq
+        is cheaper.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param dq Joint velocity array.
+        @param kind Jacobian of get_global_link_<kind>_jacobian, one of JACOBIAN_KINDS: "geometric" (default), "analytical", "linear", "angular_geometric", "angular_analytical" or "log".
+        @param R_target Target rotation matrix of the "log" kind, see get_global_link_log.
+        @return Array of the shape of the Jacobian.
+        """
+        return self._jacobian_dot(link, q, None, kind, R_target, False)(dq)
+
+    def get_global_link_jacobian_dot_function(
+        self,
+        link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes the time derivative of a Jacobian in the global frame (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of (q, dq). If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_global_link_jacobian_dot, kind=kind)
+        return self.make_function(
+            "dJ", link, method, n=n, numpy_output=numpy_output, dq=True
+        )
+
+    @arrayify_args
+    @listify_output(n_states=2)
+    def get_global_link_jacobian_dot_times_dq(
+        self,
+        link: str,
+        q: ArrayType,
+        dq: ArrayType,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! The product dJ/dt dq for a Jacobian in the global frame, computed without forming dJ/dt.
+
+        The task acceleration at zero joint acceleration, e.g. for the geometric kind the
+        linear and angular acceleration of the link [d^2p/dt^2; dw/dt] when ddq = 0.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param dq Joint velocity array.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param R_target Target rotation matrix of the "log" kind, see get_global_link_log.
+        @return Vector with as many rows as the Jacobian.
+        """
+        return self._jacobian_dot(link, q, None, kind, R_target, True)(dq)
+
+    def get_global_link_jacobian_dot_times_dq_function(
+        self,
+        link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes dJ/dt dq for a Jacobian in the global frame (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of (q, dq). If n > 1 then an array is computed whose columns correspond to the respective joint state in the input.
+        """
+        method = functools.partial(
+            self.get_global_link_jacobian_dot_times_dq, kind=kind
+        )
+        return self.make_function(
+            "dJdq", link, method, n=n, numpy_output=numpy_output, dq=True
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_global_link_jacobian_hessian(
+        self,
+        link: str,
+        q: ArrayType,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Derivative of a Jacobian in the global frame with respect to q, [dJ/dq_0, ..., dJ/dq_(ndof-1)].
+
+        Block k (columns k*ndof to (k+1)*ndof) is dJ/dq_k, and dJ/dt = sum_k dJ/dq_k dq_k.
+        Used e.g. for the gradient of manipulability or exact second derivatives in
+        optimisation.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param R_target Target rotation matrix of the "log" kind, see get_global_link_log.
+        @return Array with the rows of the Jacobian and ndof^2 columns.
+        """
+        return self._jacobian_hessian(link, q, None, kind, R_target)
+
+    def get_global_link_jacobian_hessian_function(
+        self,
+        link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes dJ/dq for a Jacobian in the global frame (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of q. If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_global_link_jacobian_hessian, kind=kind)
+        return self.make_function("H", link, method, n=n, numpy_output=numpy_output)
+
+    @arrayify_args
+    @listify_output(n_states=2)
+    def get_link_jacobian_dot(
+        self,
+        link: str,
+        q: ArrayType,
+        dq: ArrayType,
+        base_link: str,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Time derivative dJ/dt of a Jacobian relative to a base link.
+
+        See get_global_link_jacobian_dot; the Jacobian is that of get_link_<kind>_jacobian.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param dq Joint velocity array.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param R_target Target rotation matrix of the "log" kind, see get_link_log.
+        @return Array of the shape of the Jacobian.
+        """
+        return self._jacobian_dot(link, q, base_link, kind, R_target, False)(dq)
+
+    def get_link_jacobian_dot_function(
+        self,
+        link: str,
+        base_link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes the time derivative of a Jacobian relative to a base link (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of (q, dq). If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_link_jacobian_dot, kind=kind)
+        return self.make_function(
+            "dJ",
+            link,
+            method,
+            n=n,
+            base_link=base_link,
+            numpy_output=numpy_output,
+            dq=True,
+        )
+
+    @arrayify_args
+    @listify_output(n_states=2)
+    def get_link_jacobian_dot_times_dq(
+        self,
+        link: str,
+        q: ArrayType,
+        dq: ArrayType,
+        base_link: str,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! The product dJ/dt dq for a Jacobian relative to a base link, computed without forming dJ/dt.
+
+        See get_global_link_jacobian_dot_times_dq.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param dq Joint velocity array.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param R_target Target rotation matrix of the "log" kind, see get_link_log.
+        @return Vector with as many rows as the Jacobian.
+        """
+        return self._jacobian_dot(link, q, base_link, kind, R_target, True)(dq)
+
+    def get_link_jacobian_dot_times_dq_function(
+        self,
+        link: str,
+        base_link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes dJ/dt dq for a Jacobian relative to a base link (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of (q, dq). If n > 1 then an array is computed whose columns correspond to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_link_jacobian_dot_times_dq, kind=kind)
+        return self.make_function(
+            "dJdq",
+            link,
+            method,
+            n=n,
+            base_link=base_link,
+            numpy_output=numpy_output,
+            dq=True,
+        )
+
+    @arrayify_args
+    @listify_output
+    def get_link_jacobian_hessian(
+        self,
+        link: str,
+        q: ArrayType,
+        base_link: str,
+        kind: str = "geometric",
+        R_target: Optional[ArrayType] = None,
+    ) -> CasADiArrayType:
+        """! Derivative of a Jacobian relative to a base link with respect to q, [dJ/dq_0, ..., dJ/dq_(ndof-1)].
+
+        See get_global_link_jacobian_hessian.
+
+        @param link Name of the end-effector link.
+        @param q Joint position array.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param R_target Target rotation matrix of the "log" kind, see get_link_log.
+        @return Array with the rows of the Jacobian and ndof^2 columns.
+        """
+        return self._jacobian_hessian(link, q, base_link, kind, R_target)
+
+    def get_link_jacobian_hessian_function(
+        self,
+        link: str,
+        base_link: str,
+        kind: str = "geometric",
+        n: int = 1,
+        numpy_output: bool = False,
+    ) -> cs.Function:
+        """! Get the function that computes dJ/dq for a Jacobian relative to a base link (without a target for the "log" kind).
+
+        @param link Name of the end-effector link.
+        @param base_link Name of the base frame link.
+        @param kind Jacobian kind, see get_global_link_jacobian_dot.
+        @param n Number of joint states to expect when the function is called. Default is 1.
+        @param numpy_output When true, the output will be a NumPy array.
+        @return A CasADi function of q. If n > 1 then a list of arrays are computed whose corresponding to the respective joint state in the input.
+        """
+        method = functools.partial(self.get_link_jacobian_hessian, kind=kind)
+        return self.make_function(
+            "H", link, method, n=n, base_link=base_link, numpy_output=numpy_output
         )
 
     @arrayify_args
