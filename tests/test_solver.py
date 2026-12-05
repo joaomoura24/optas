@@ -242,7 +242,6 @@ class TestVariableBounds:
         "solver_name", ["qpoases", "ipopt"] + ["daqp"] * cs.has_conic("daqp")
     )
     def test_same_solution(self, solver_name):
-        builder = optas.OptimizationBuilder(T=1)
         if solver_name == "ipopt":  # a nonlinear cost
             cost = lambda x, t: optas.sumsqr(x - t) + optas.sumsqr(optas.sin(x))
         else:

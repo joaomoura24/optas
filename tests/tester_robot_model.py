@@ -2,7 +2,6 @@ import os
 import pathlib
 import numpy as np
 import matplotlib.pyplot as plt
-from scipy.spatial.transform import Rotation as Rot
 from roboticstoolbox.robot.ERobot import ERobot
 
 try:

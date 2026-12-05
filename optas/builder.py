@@ -28,7 +28,7 @@ class OptimizationBuilder:
         """
 
         # Input check
-        assert T > 0, f"T must be strictly positive"
+        assert T > 0, "T must be strictly positive"
 
         robots = [] if robots is None else robots
         if not isinstance(robots, list):

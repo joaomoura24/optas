@@ -85,6 +85,22 @@ class Test_arrayify_args:
         decorated_method = optas.arrayify_args(_test_method)
         decorated_method(optas.DM([1, 2]), np.array([3, 4]))
 
+    def test_positional_defaults(self):
+        # Arguments with array-like defaults can be passed positionally or by name,
+        # for functions and bound methods
+        for method in (_test_method, self._test_cls_method):
+            decorated_method = optas.arrayify_args(method)
+            decorated_method(1, 2, "c", [4], (5,), 6.0, 7)
+            decorated_method(1, 2, "c", [4], g=7)
+
+    def test_passed_values(self):
+        f = optas.arrayify_args(
+            lambda a, b=[1, 2]: [to_numpy(x).flatten() for x in (a, b)]
+        )
+        a, b = f([3], [4, 5])
+        assert isclose(a, [3]) and isclose(b, [4, 5])
+        assert isclose(f(0)[1], [1, 2]) and isclose(f(0, b=[6])[1], [6])
+
 
 class Test_I3:
     def test_output_type(self):
@@ -357,7 +373,7 @@ class Test_skew:
         for _ in range(NUM_RANDOM):
             v = random_vector(n=np.random.randint(4, 100))
             with pytest.raises(ValueError):
-                S = optas.skew(v)
+                optas.skew(v)
 
     def test_correct_output(self):
         for _ in range(NUM_RANDOM):
