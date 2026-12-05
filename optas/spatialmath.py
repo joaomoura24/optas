@@ -147,6 +147,19 @@ def rpy_rate_matrix(rpy: ArrayType) -> CasADiArrayType:
     )
 
 
+@arrayify_args
+def r2rpy(R: ArrayType) -> CasADiArrayType:
+    """! Roll-pitch-yaw angles of a rotation matrix, the inverse of rpy2r(rpy) (R = Rz(yaw) Ry(pitch) Rx(roll)).
+
+    The pitch is in [-pi/2, pi/2]; at +-pi/2 (gimbal lock) roll and yaw are not unique.
+
+    @param R Rotation matrix (3-by-3).
+    @return Roll-Pitch-Yaw angles in radians (3-by-1).
+    """
+    pitch = cs.atan2(-R[2, 0], cs.sqrt(R[0, 0] ** 2 + R[1, 0] ** 2))
+    return cs.vertcat(cs.atan2(R[2, 1], R[2, 2]), pitch, cs.atan2(R[1, 0], R[0, 0]))
+
+
 def vec_jacobian(fun: Callable, x: ArrayType) -> CasADiArrayType:
     """! Jacobian of vec(fun(x)) with respect to x, evaluated at x.
 

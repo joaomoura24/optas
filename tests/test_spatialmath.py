@@ -221,6 +221,29 @@ class Test_rpy_rate_matrix:
         assert isinstance(optas.rpy_rate_matrix(optas.SX.sym("rpy", 3)), optas.SX)
 
 
+class Test_r2rpy:
+    def test_inverse_of_rpy2r(self):
+        # rpy2r(r2rpy(R)) = R, with the angles of scipy and Quaternion.getrpy
+        for _ in range(NUM_RANDOM):
+            R = Rot.random().as_matrix()
+            rpy = optas.r2rpy(R).full().flatten()
+            assert isclose(optas.rpy2r(rpy).full(), R)
+            assert isclose(rpy, Rot.from_matrix(R).as_euler("xyz"))
+            quat = optas.Quaternion(*Rot.from_matrix(R).as_quat())
+            assert isclose(rpy, quat.getrpy().full().flatten())
+
+    def test_gimbal_lock(self):
+        # pitch of +-90 degrees: a valid pitch, and roll/yaw that reproduce R
+        for sign in (1, -1):
+            R = optas.rpy2r([0.3, sign * np.pi / 2, -0.5]).full()
+            rpy = optas.r2rpy(R).full().flatten()
+            assert isclose(rpy[1], sign * np.pi / 2)
+            assert isclose(optas.rpy2r(rpy).full(), R)
+
+    def test_symbolic_output(self):
+        assert isinstance(optas.r2rpy(optas.SX.sym("R", 3, 3)), optas.SX)
+
+
 def test_vec_jacobian():
     # d vec(skew(x))/dx is constant, and vec_jacobian works for symbolic x
     x = np.array([0.3, -0.2, 0.5])
