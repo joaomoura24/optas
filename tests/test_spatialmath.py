@@ -186,6 +186,34 @@ class Test_jlog3:
         assert isinstance(optas.jlog3(optas.SX.sym("e", 3)), optas.SX)
 
 
+class Test_rpy_rate_matrix:
+    def test_finite_differences(self):
+        # d(rpy)/dt for R(t) = exp(skew(w) t) R, by central differences of the angles
+        h = 1e-6
+        for _ in range(NUM_RANDOM):
+            rpy = np.random.uniform([-3, -1.4, -3], [3, 1.4, 3])
+            R = Rot.from_matrix(optas.rpy2r(rpy).full())
+            w = np.random.normal(size=3)
+            rpy_a, rpy_b = [
+                (Rot.from_rotvec(w * t) * R).as_euler("xyz") for t in (h, -h)
+            ]
+            expected = (rpy_a - rpy_b) / (2 * h)
+            out = optas.rpy_rate_matrix(rpy).full() @ w
+            assert np.allclose(out, expected, atol=1e-5 * max(1, np.abs(out).max()))
+
+    def test_symbolic_output(self):
+        assert isinstance(optas.rpy_rate_matrix(optas.SX.sym("rpy", 3)), optas.SX)
+
+
+def test_vec_jacobian():
+    # d vec(skew(x))/dx is constant, and vec_jacobian works for symbolic x
+    x = np.array([0.3, -0.2, 0.5])
+    D = optas.vec_jacobian(optas.skew, optas.DM(x)).full()
+    dx = np.random.normal(size=3)
+    assert np.allclose((D @ dx).reshape(3, 3, order="F"), optas.skew(dx).full())
+    assert isinstance(optas.vec_jacobian(optas.jlog3, optas.SX.sym("e", 3)), optas.SX)
+
+
 class Test_r2t:
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):

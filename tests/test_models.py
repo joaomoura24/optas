@@ -60,6 +60,20 @@ def test_listify_output():
     assert isclose(q_exp.toarray(), tc.method("test", q).toarray())
 
 
+def test_listify_output_two_states():
+    class _test_cls:
+        @optas.models.listify_output(n_states=2)
+        def method(self, link, q, dq, scale=1.0):
+            return scale * (q + 2.0 * dq)
+
+    tc = _test_cls()
+    q, dq = optas.DM([[1, 5], [2, 4]]), optas.DM([[0, 1], [1, 0]])
+    out = tc.method("test", q, dq, 3.0)
+    assert isclose(out.toarray(), 3.0 * (q + 2.0 * dq).toarray())
+    with pytest.raises(AssertionError, match="same number of columns"):
+        tc.method("test", q, dq[:, 0])
+
+
 class Test_Model:
     def test_get_name(self):
         name = "test"
@@ -689,6 +703,173 @@ class TestLog:
         J = self.model.get_global_link_log_jacobian(self.LINK, q, R).full()
         Jw = self.model.get_global_link_angular_geometric_jacobian(self.LINK, q).full()
         assert isclose(J, R.full().T @ Jw)  # jlog3(0) is the identity
+
+
+class TestJacobianDerivatives:
+    """dJ/dt, dJ/dt dq and dJ/dq of every Jacobian kind, global and relative to a base
+    that moves with q, against CasADi's differentiation of the Jacobian."""
+
+    # A link and a base for each robot: the planar robot (planar, revolute and
+    # prismatic joints), the dynamics tester with the base on a side branch, and the KUKA
+    ROBOTS = {
+        "planar": (TESTS_PATH / "tester_robot_planar.urdf", "arm2", "chassis"),
+        "dynamics": (TESTS_PATH / "tester_robot_dynamics.urdf", "link3", "sensor"),
+        "kuka_lwr": (
+            EXAMPLE_PATH / "robots" / "kuka_lwr" / "kuka_lwr.urdf",
+            "end_effector",
+            "lwr_arm_2_link",
+        ),
+    }
+    KINDS = optas.RobotModel.JACOBIAN_KINDS
+    models = {}
+
+    def setup(self, name, frame, kind, target):
+        if name not in self.models:
+            self.models[name] = optas.RobotModel(
+                urdf_filename=str(self.ROBOTS[name][0])
+            )
+        model, (_, link, base) = self.models[name], self.ROBOTS[name]
+        R_target = Rot.random().as_matrix() if target else None
+        args = () if R_target is None else (R_target,)
+        if frame == "global":
+            prefix, base_args = "get_global_link", ()
+        else:
+            prefix, base_args = "get_link", (base,)
+        method = lambda name: getattr(model, f"{prefix}_{name}")
+        get = {
+            "J": lambda q: method(f"{kind}_jacobian")(link, q, *base_args, *args),
+            "dJ": lambda q, dq: method("jacobian_dot")(
+                link, q, dq, *base_args, kind=kind, R_target=R_target
+            ),
+            "dJdq": lambda q, dq: method("jacobian_dot_times_dq")(
+                link, q, dq, *base_args, kind=kind, R_target=R_target
+            ),
+            "H": lambda q: method("jacobian_hessian")(
+                link, q, *base_args, kind=kind, R_target=R_target
+            ),
+        }
+        functions = lambda n: {
+            label: method(f"{name}_function")(link, *base_args, kind=kind, n=n)
+            for label, name in (
+                ("dJ", "jacobian_dot"),
+                ("dJdq", "jacobian_dot_times_dq"),
+                ("H", "jacobian_hessian"),
+            )
+        }
+        return model, link, base, R_target, get, functions
+
+    def valid(self, model, link, base, frame, kind, R_target, q):
+        """Away from the singularities: a pitch of +-90 degrees and a log of angle pi"""
+        R = model.get_global_link_rotation(link, q).full()
+        if frame == "relative":
+            R = model.get_global_link_rotation(base, q).full().T @ R
+        if kind.endswith("analytical"):
+            return abs(np.cos(Rot.from_matrix(R).as_euler("xyz")[1])) > 0.1
+        if kind == "log":
+            Re = R if R_target is None else R_target.T @ R
+            return np.linalg.norm(Rot.from_matrix(Re).as_rotvec()) < 3.0
+        return True
+
+    @pytest.mark.parametrize(
+        "kind,target", [(k, False) for k in KINDS] + [("log", True)]
+    )
+    @pytest.mark.parametrize("frame", ["global", "relative"])
+    @pytest.mark.parametrize("name", ROBOTS)
+    def test_derivatives(self, name, frame, kind, target):
+        model, link, base, R_target, get, _ = self.setup(name, frame, kind, target)
+        n = model.ndof
+        q, dq = optas.SX.sym("q", n), optas.SX.sym("dq", n)
+        J = get["J"](q)
+        rows = J.shape[0]
+        H_ad = optas.jacobian(optas.vec(J), q)
+        H_ad = optas.horzcat(*[optas.reshape(H_ad[:, k], rows, n) for k in range(n)])
+        dJ_ad = optas.reshape(optas.jtimes(optas.vec(J), q, dq), rows, n)
+        outputs = [get["dJ"](q, dq), get["dJdq"](q, dq), get["H"](q)]
+        assert all(isinstance(out, optas.SX) for out in outputs)
+        check = optas.Function("check", [q, dq], outputs + [dJ_ad, H_ad])
+        for _ in range(NUM_RANDOM // 10):
+            qi, dqi = np.random.uniform(-1.5, 1.5, (2, n))
+            if not self.valid(model, link, base, frame, kind, R_target, qi):
+                continue
+            dJ, dJdq, H, dJ_exp, H_exp = [a.full() for a in check(qi, dqi)]
+            assert dJ.shape == (rows, n) and H.shape == (rows, n * n)
+            assert isclose(dJ, dJ_exp, 1e-7)
+            assert isclose(dJdq.flatten(), dJ_exp @ dqi, 1e-7)
+            assert isclose(H, H_exp, 1e-7)
+            # dJ/dt = sum_k dJ/dq_k dq_k
+            assert isclose(dJ, H @ np.kron(dqi, np.eye(n)).T, 1e-7)
+
+    @pytest.mark.parametrize("kind", KINDS)
+    @pytest.mark.parametrize("frame", ["global", "relative"])
+    def test_functions(self, frame, kind):
+        # The _function versions (n = 1 and a trajectory of 3) and trajectories passed
+        # to the methods, against the methods at single joint states
+        model, link, base, _, get, functions = self.setup(
+            "kuka_lwr", frame, kind, False
+        )
+        Q, DQ = np.random.uniform(-1, 1, (2, model.ndof, 3))
+        single, trajectory = functions(1), functions(3)
+        dJ = [get["dJ"](Q[:, i], DQ[:, i]).full() for i in range(3)]
+        dJdq = [get["dJdq"](Q[:, i], DQ[:, i]).full().flatten() for i in range(3)]
+        H = [get["H"](Q[:, i]).full() for i in range(3)]
+        for i in range(3):
+            assert isclose(single["dJ"](Q[:, i], DQ[:, i]).full(), dJ[i])
+            assert isclose(single["dJdq"](Q[:, i], DQ[:, i]).full().flatten(), dJdq[i])
+            assert isclose(single["H"](Q[:, i]).full(), H[i])
+            assert isclose(trajectory["dJ"](Q, DQ)[i].full(), dJ[i])
+            assert isclose(trajectory["dJdq"](Q, DQ).full()[:, i], dJdq[i])
+            assert isclose(trajectory["H"](Q)[i].full(), H[i])
+            assert isclose(get["dJ"](Q, DQ)[i].full(), dJ[i])
+            assert isclose(get["dJdq"](Q, DQ).full()[:, i], dJdq[i])
+            assert isclose(get["H"](Q)[i].full(), H[i])
+
+    @pytest.mark.parametrize(
+        "kind,target", [(k, False) for k in KINDS] + [("log", True)]
+    )
+    @pytest.mark.parametrize("frame", ["global", "relative"])
+    def test_jacobian_kind(self, frame, kind, target):
+        # get_*_link_jacobian(..., kind) and its _function versions give the Jacobian of
+        # get_*_link_<kind>_jacobian, also for trajectories
+        model, link, base, R_target, get, _ = self.setup(
+            "kuka_lwr", frame, kind, target
+        )
+        if frame == "global":
+            J = lambda q: model.get_global_link_jacobian(link, q, kind, R_target)
+            fun = lambda n: model.get_global_link_jacobian_function(link, kind, n=n)
+        else:
+            J = lambda q: model.get_link_jacobian(link, q, base, kind, R_target)
+            fun = lambda n: model.get_link_jacobian_function(link, base, kind, n=n)
+        Q = np.random.uniform(-1, 1, (model.ndof, 3))
+        expected = [get["J"](Q[:, i]).full() for i in range(3)]
+        for i in range(3):
+            assert isclose(J(Q[:, i]).full(), expected[i])
+            assert isclose(J(Q)[i].full(), expected[i])
+            if not target:
+                assert isclose(fun(1)(Q[:, i]).full(), expected[i])
+                assert isclose(fun(3)(Q)[i].full(), expected[i])
+        assert isinstance(J(optas.SX.sym("q", model.ndof)), optas.SX)
+
+    def test_numpy_output(self):
+        model = optas.RobotModel(urdf_filename=str(self.ROBOTS["kuka_lwr"][0]))
+        link, q, dq = "end_effector", np.zeros(model.ndof), np.ones(model.ndof)
+        f = model.get_global_link_jacobian_dot_times_dq_function(
+            link, numpy_output=True
+        )
+        assert isinstance(f(q, dq), np.ndarray) and f(q, dq).shape == (6,)
+        f = model.get_global_link_jacobian_dot_function(link, n=2, numpy_output=True)
+        out = f(np.zeros((model.ndof, 2)), np.ones((model.ndof, 2)))
+        assert isinstance(out, list) and out[0].shape == (6, model.ndof)
+
+    def test_unknown_kind(self):
+        model = optas.RobotModel(urdf_filename=str(self.ROBOTS["planar"][0]))
+        with pytest.raises(AssertionError, match="kind must be one of"):
+            model.get_global_link_jacobian_hessian("arm2", np.zeros(model.ndof), "rpy")
+        with pytest.raises(AssertionError, match="kind must be one of"):
+            model.get_link_jacobian("arm2", np.zeros(model.ndof), "chassis", "rpy")
+        with pytest.raises(AssertionError, match="R_target is for"):
+            model.get_global_link_jacobian(
+                "arm2", np.zeros(model.ndof), R_target=np.eye(3)
+            )
 
 
 class TestPlanarJoint:

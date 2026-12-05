@@ -141,6 +141,8 @@ A `planar` joint, e.g. a mobile base, becomes three joints `{name}_x`, `{name}_y
 
 This version of OpTaS does not support `floating` joints.
 
+Jacobians: `get_global_link_jacobian(link, q, kind="geometric")`, or `get_link_jacobian(link, q, base_link, kind=...)` relative to a base link, where `kind` is `geometric` ([linear; angular velocity], 6 rows), `analytical` ([linear; roll-pitch-yaw rates], 6 rows), `linear`, `angular_geometric`, `angular_analytical` or `log` (3 rows each). The same `kind` selects the Jacobian of `_jacobian_dot` (dJ/dt), `_jacobian_dot_times_dq` (dJ/dt dq, for acceleration tasks J ddq + dJ/dt dq) and `_jacobian_hessian` (dJ/dq). Each has a `_function` version.
+
 For orientation tasks:
 - To track a target orientation, use the log map: `get_global_link_log(link, q, R_target)` is the orientation error (a rotation vector, zero at the target, its norm the angle to it) and `get_global_link_log_jacobian` its Jacobian (`get_link_log*` relative to a base link). Unlike roll-pitch-yaw (`get_*_rpy` and the analytical Jacobians), it is not singular at a pitch of ±90°.
 - To keep a tool axis within an angle `alpha` of a direction `d`, with the rotation about that axis free, constrain the axis: `d.T @ get_global_link_axis(link, q, "z") >= cos(alpha)`.

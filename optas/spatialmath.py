@@ -140,6 +140,43 @@ def jlog3(e: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
+def rpy_rate_matrix(rpy: ArrayType) -> CasADiArrayType:
+    """! Matrix that maps the angular velocity w of R = rpy2r(rpy) to the roll-pitch-yaw rates, d(rpy)/dt = rpy_rate_matrix(rpy) @ w.
+
+    R = Rz(yaw) Ry(pitch) Rx(roll), and w is in the frame where R is given (R^T is not
+    applied). Singular at a pitch of +-90 degrees.
+
+    @param rpy Roll-Pitch-Yaw angles in radians.
+    @return 3-by-3 matrix.
+    """
+    _, p, y = cs.vertsplit(rpy)
+    cp, sp, cy, sy = cos(p), sin(p), cos(y), sin(y)
+    return (
+        cs.vertcat(
+            cs.horzcat(cy, sy, 0.0),
+            cs.horzcat(-cp * sy, cp * cy, 0.0),
+            cs.horzcat(cy * sp, sy * sp, cp),
+        )
+        / cp
+    )
+
+
+def vec_jacobian(fun: Callable, x: ArrayType) -> CasADiArrayType:
+    """! Jacobian of vec(fun(x)) with respect to x, evaluated at x.
+
+    For a fun of a few variables (e.g. jlog3 or rpy_rate_matrix), differentiated by
+    CasADi on its own and then applied to x. The derivative of fun at x in a direction
+    dx is reshape(vec_jacobian(fun, x) @ dx) to the shape of fun(x).
+
+    @param fun Function of a column vector, returning an array.
+    @param x Point (n-by-1).
+    @return Array with fun(x).numel() rows and n columns.
+    """
+    xs = cs.SX.sym("x", x.shape[0])
+    return cs.Function("vec_jacobian", [xs], [cs.jacobian(cs.vec(fun(xs)), xs)])(x)
+
+
+@arrayify_args
 def r2t(R: ArrayType) -> CasADiArrayType:
     """! Convert rotation matrix to a homogeneous transform.
 
