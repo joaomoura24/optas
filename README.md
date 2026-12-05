@@ -157,7 +157,7 @@ For orientation tasks:
 | Nonlinear (NLP) | `ipopt`, `sqpmethod` (its QP solver is set with `{"qpsol": ...}`) |
 | Mixed-integer | `bonmin` |
 
-Each inequality on a single decision variable (e.g. `lo <= q <= up`, or `q + dq` with `q` a parameter) is passed to the solver as a bound on that variable (`lbx`, `ubx`), which solvers handle faster than a general constraint; the other constraints are rows (`lbg <= g <= ubg`). `setup(..., variable_bounds=False)` keeps every constraint as a row.
+Each inequality on a single decision variable (e.g. `lo <= q <= up`, or `q + dq` with `q` a parameter) is passed to the solver as a bound on that variable (`lbx`, `ubx`), which solvers handle faster than a general constraint; the other constraints are rows (`lbg <= g <= ubg`). `setup(..., variable_bounds=False)` keeps every constraint as a row. Which is faster depends on the solver and problem, so time both when it matters: bounds help DAQP and generated code (KUKA differential-IK step 6.0 -> 2.3 us) and an ipopt trajectory (35 -> 25 ms), while rows were faster for qpOASES on the same step (142 vs 164 us) and for IK with ipopt (5.8 vs 6.6 ms).
 
 A QP can also be given to an NLP solver. Some plugins need options:
 
