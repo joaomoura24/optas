@@ -2,7 +2,7 @@
 
 Changes in this version of OpTaS compared with the original [cmower/optas](https://github.com/cmower/optas).
 
-## Unreleased
+## 2.0.0 (2026-12-05)
 
 ### Packaging and CI
 

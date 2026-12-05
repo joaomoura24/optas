@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyoptas"
-version = "1.0.7"
+version = "2.0.0"
 description = "A light layer over CasADi for robot optimization: URDF kinematics, inverse kinematics, trajectory optimization and model predictive control."
 readme = "README.md"
 license = "Apache-2.0"
