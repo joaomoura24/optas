@@ -50,7 +50,7 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 
 ### Planar joints
 
-- URDF `planar` joints are supported: each one becomes, at load time, the joints `{name}_x` and `{name}_y` (prismatic, in the plane normal to its axis) and `{name}_theta` (continuous, about its axis), so `q` holds (x, y, theta) and the kinematics, Jacobians and `rnea` work as for any other joint. `floating` joints are not supported.
+- URDF `planar` joints are supported: each one becomes, at load time, the joints `{name}_x` and `{name}_y` (prismatic, in the plane normal to its axis) and `{name}_theta` (continuous, about its axis), so `q` holds (x, y, theta) and the kinematics and Jacobians work as for any other joint. `floating` joints are not supported.
 - Joints whose `<limit>` has no `lower`/`upper` (e.g. only `velocity`) are treated as unlimited instead of failing.
 
 ### Log-map orientation error
@@ -71,7 +71,7 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - The Jacobians relative to a base link (`get_link_geometric_jacobian`, `get_link_linear_jacobian`, `get_link_angular_geometric_jacobian`, `get_link_analytical_jacobian`) give the motion of the link relative to the base link, also when the base moves with `q` (e.g. an arm on a mobile base, or one hand relative to the other). They gave the link's motion in the world rotated into the base frame, so the linear rows were not `d(p_rel)/dq` and did not match the relative rpy rows of the analytical Jacobian. Nothing changes when the base does not move with `q`. The analytical Jacobian docstrings state that they use roll-pitch-yaw angles, singular at a pitch of ±90°.
 - `Quaternion.getrotm` had wrong elements in its rotation matrix.
 - Solver options given to one `setup` call no longer leak into later solvers (mutable default argument).
-- The tests that failed in the original pass: state leaking between solver tests, an infeasible final-state constraint in the mixed-integer example, the `rnea` reference (now roboticstoolbox's `rne` instead of PyBullet), and the roboticstoolbox >= 1.5 API. The kinematics tests check relative poses, Jacobians (against finite differences), link axes and a non-planar robot (KUKA LWR).
+- The tests that failed in the original pass: state leaking between solver tests, an infeasible final-state constraint in the mixed-integer example, and the roboticstoolbox >= 1.5 API. The kinematics tests check relative poses, Jacobians (against finite differences), link axes and a non-planar robot (KUKA LWR).
 - `reset_initial_seed` and `reset_parameters` raise a `ValueError` on unknown labels (they were ignored, so a misspelt seed silently started from zero).
 - A model's own `T` (`TaskModel(..., T=n)`, `RobotModel(..., T=n)`) sets its number of time steps; the builder ignored it and used its own `T`. `integrate_model_states` follows the model's `T`.
 - `Quaternion.getrpy` gives a pitch of -pi/2 (it gave +pi/2) at gimbal lock with a negative pitch.
@@ -79,14 +79,16 @@ Changes in this version of OpTaS compared with the original [cmower/optas](https
 - `time_derivs`, `dlim`, `robots` and `tasks` default to `None` instead of a list or dictionary shared between calls.
 - The 20 deprecated Jacobian aliases without `link` in their name (e.g. `get_geometric_jacobian`, `get_global_analytical_jacobian_function`) are removed; use the names with `link` (e.g. `get_link_geometric_jacobian`, `get_global_link_analytical_jacobian_function`).
 
-- `rnea` works on any robot whose root link is fixed: revolute, continuous, prismatic and fixed joints anywhere, and branches (it needed a fixed first and last joint with only revolute joints between, the links listed in chain order and no rotated inertial frames, and gave wrong torques otherwise, e.g. for the KUKA LWR). It takes an optional `gravity` (default `[0, 0, -9.81]`). The tests compare it with the torques from the Lagrangian of the robot.
-
 - `get_random_joint_positions` with `xlim`/`ylim`/`zlim` works (it crashed with a `base_link` and ignored the limits without one; the root link is now the default base). Joints without position limits (e.g. continuous) are sampled in [-pi, pi] instead of [-1e9, 1e9].
 - `get_global_link_geometric_jacobian_function` honours `numpy_output`; `RobotModel` accepts `qddlim` as a numpy array; a wrong input shape to a batched (`n > 1`) function gives its error message instead of an `AttributeError`.
 - `enforce_model_limits` no longer takes `safe_frac`: pass `lo` and `up`, or change the limits in the URDF.
 
 - `optas.templates` (`Manager`, `ROSManager`, `ROSController`, `ROSPlanner`) is removed: the ROS classes did not work (undefined names in `ROSPlanner.plan` and the ROS 1 publisher), and `Manager` only wrapped `solver.solve()`. PyYAML is no longer a dependency.
 - `OptimizationBuilder.initial_configuration` is removed; use `fix_configuration`, which is the same at `t=0` (its default).
+
+### Removed
+
+- `RobotModel.rnea` (inverse dynamics) is removed: nothing in OpTaS used it. OpTaS focuses on kinematic motion planning; inverse dynamics can come back with a use case (e.g. torque limits).
 
 ### Examples
 

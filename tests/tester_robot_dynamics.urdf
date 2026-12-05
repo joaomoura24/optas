@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- Revolute, prismatic and revolute joints with a fixed side branch, for testing rnea -->
+<!-- Revolute, prismatic and revolute joints with a fixed side branch, for testing Jacobians relative to a link on another branch -->
 <robot name="tester_robot_dynamics">
 
 <link name="base"/>
