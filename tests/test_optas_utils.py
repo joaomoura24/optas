@@ -8,11 +8,11 @@ NUM_RANDOM = 100
 #
 
 
-def random_vector(lo=-1, hi=1, n=3):
-    return np.random.uniform(-lo, hi, size=(n,))
+def random_vector(lo: float = -1, hi: float = 1, n: int = 3):
+    return np.random.uniform(lo, hi, size=(n,))
 
 
-def isclose(A: np.ndarray, B: np.ndarray):
+def isclose(A, B):
     return np.isclose(A, B).all()
 
 

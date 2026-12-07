@@ -17,11 +17,11 @@ EXAMPLE_PATH = TESTS_PATH.parent / "example"
 #
 
 
-def random_vector(lo=-1, hi=1, n=3):
-    return np.random.uniform(-lo, hi, size=(n,))
+def random_vector(lo: float = -1, hi: float = 1, n: int = 3):
+    return np.random.uniform(lo, hi, size=(n,))
 
 
-def isclose(A: np.ndarray, B: np.ndarray, atol=1e-08):
+def isclose(A, B, atol=1e-08):
     return np.isclose(A, B, atol=atol).all()
 
 

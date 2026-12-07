@@ -10,7 +10,7 @@ import casadi as cs
 #
 
 
-def isclose(A: np.ndarray, B: np.ndarray):
+def isclose(A, B):
     return np.isclose(np.asarray(A, dtype=float).ravel(), np.ravel(B)).all()
 
 
