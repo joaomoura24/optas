@@ -365,13 +365,9 @@ def main(gui=True):
 
         def move_box(t):
             state = plan(min(max(t - Tmax_start, 0.0), to_mpcc_planner.Tmax))
-            box.position = [float(state[0]), float(state[1]), 0.5 * box_height]
-            box.wxyz = [
-                optas.np.cos(0.5 * state[2]),
-                0,
-                0,
-                optas.np.sin(0.5 * state[2]),
-            ]
+            box.position = (float(state[0]), float(state[1]), 0.5 * box_height)
+            theta = float(state[2])
+            box.wxyz = (optas.np.cos(0.5 * theta), 0.0, 0.0, optas.np.sin(0.5 * theta))
 
         vis.add_animation(move_box, duration)
         vis.start()

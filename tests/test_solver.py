@@ -1,6 +1,7 @@
 import os
 import shutil
 import optas
+from optas.optimization import Optimization
 import pytest
 import numpy as np
 import casadi as cs
@@ -10,7 +11,7 @@ import casadi as cs
 #
 
 
-def isclose(A: np.ndarray, B: np.ndarray):
+def isclose(A, B):
     return np.isclose(np.asarray(A, dtype=float).ravel(), np.ravel(B)).all()
 
 
@@ -249,7 +250,7 @@ class TestVariableBounds:
         opt = self.build(cost).build()
         if solver_name != "ipopt":  # QP solvers: without the nonlinear constraint
             opt.constraint_rows.pop("nonlinear")
-            opt = optas.optimization.Optimization(
+            opt = Optimization(
                 opt.decision_variables,
                 opt.parameters,
                 opt.cost_terms,

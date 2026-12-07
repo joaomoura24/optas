@@ -8,7 +8,7 @@ def test_setitem():
     a = SXContainer({"xa": optas.SX.sym("xa"), "ya": optas.SX.sym("ya")})
     a["b"] = optas.SX.sym("b")  # this should not fail
     with pytest.raises(AssertionError):
-        a["xa"] = None
+        a["xa"] = None  # pyright: ignore[reportArgumentType]
     with pytest.raises(KeyError):
         a["xa"] = optas.SX.sym("xa")
 

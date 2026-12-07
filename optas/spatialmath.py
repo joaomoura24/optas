@@ -3,30 +3,33 @@
 import functools
 import inspect
 import casadi as cs
+import numpy as np
 from casadi import sin, cos, vec
-from typing import List, Dict, Tuple, Union, Callable
+from typing import Union, Callable, Sequence, TypeVar
+
+_R = TypeVar("_R")
 
 ## Accepted array types.
-ArrayType = Union[cs.DM, cs.SX, List[float], Tuple[float], cs.np.ndarray, float, int]
+ArrayType = Union[cs.DM, cs.SX, Sequence[float], np.ndarray, float, int]
 
 ## CasADi array types typically returned by OpTaS methods.
 CasADiArrayType = Union[cs.DM, cs.SX]
 
 ## The number pi (i.e. 3.141...).
-pi = cs.np.pi
+pi = np.pi
 
 ## The machine epsilon.
-eps = cs.np.finfo(float).eps
+eps = np.finfo(float).eps
 
 
-def arrayify_args(fun: Callable) -> Callable:
+def arrayify_args(fun: Callable[..., _R]) -> Callable[..., _R]:
     """! Decorator that ensures all input arguments are casadi arrays (i.e. either DM or SX).
 
     @param fun Callable function
     @return Wrapper that ensures the input to the given function are casadi arrays.
     """
 
-    _arraylike_types = (cs.DM, cs.SX, list, tuple, cs.np.ndarray, float, int)
+    _arraylike_types = (cs.DM, cs.SX, list, tuple, np.ndarray, float, int)
     params = inspect.signature(fun).parameters
     positional = [
         name
@@ -73,7 +76,7 @@ def I4() -> cs.DM:
 
 
 @arrayify_args
-def angvec2r(theta: ArrayType, v: ArrayType) -> CasADiArrayType:
+def angvec2r(theta: CasADiArrayType, v: CasADiArrayType) -> CasADiArrayType:
     """! Convert angle and vector orientation to a rotation matrix. This method uses Rodrigue's formula.
 
     @param theta Angle of rotation (radians).
@@ -86,7 +89,7 @@ def angvec2r(theta: ArrayType, v: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def log3(R: ArrayType) -> CasADiArrayType:
+def log3(R: CasADiArrayType) -> CasADiArrayType:
     """! Logarithm map of a rotation matrix: its rotation vector e = angle * axis.
 
     The inverse of angvec2r, with an angle in [0, pi]. Smooth at zero rotation (its limit
@@ -106,7 +109,7 @@ def log3(R: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def jlog3(e: ArrayType) -> CasADiArrayType:
+def jlog3(e: CasADiArrayType) -> CasADiArrayType:
     """! Jacobian of the logarithm map: de/dt = jlog3(e) @ w for R = angvec2r(|e|, e),
     with w the angular velocity of R in its own frame (R^T dR/dt = skew(w)).
 
@@ -126,7 +129,7 @@ def jlog3(e: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def rpy_rate_matrix(rpy: ArrayType) -> CasADiArrayType:
+def rpy_rate_matrix(rpy: CasADiArrayType) -> CasADiArrayType:
     """! Matrix that maps the angular velocity w of R = rpy2r(rpy) to the roll-pitch-yaw rates, d(rpy)/dt = rpy_rate_matrix(rpy) @ w.
 
     R = Rz(yaw) Ry(pitch) Rx(roll), and w is in the frame where R is given (R^T is not
@@ -148,7 +151,7 @@ def rpy_rate_matrix(rpy: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def r2rpy(R: ArrayType) -> CasADiArrayType:
+def r2rpy(R: CasADiArrayType) -> CasADiArrayType:
     """! Roll-pitch-yaw angles of a rotation matrix, the inverse of rpy2r(rpy) (R = Rz(yaw) Ry(pitch) Rx(roll)).
 
     The pitch is in [-pi/2, pi/2]; at +-pi/2 (gimbal lock) roll and yaw are not unique.
@@ -160,7 +163,7 @@ def r2rpy(R: ArrayType) -> CasADiArrayType:
     return cs.vertcat(cs.atan2(R[2, 1], R[2, 2]), pitch, cs.atan2(R[1, 0], R[0, 0]))
 
 
-def vec_jacobian(fun: Callable, x: ArrayType) -> CasADiArrayType:
+def vec_jacobian(fun: Callable, x: CasADiArrayType) -> CasADiArrayType:
     """! Jacobian of vec(fun(x)) with respect to x, evaluated at x.
 
     For a fun of a few variables (e.g. jlog3 or rpy_rate_matrix), differentiated by
@@ -176,7 +179,7 @@ def vec_jacobian(fun: Callable, x: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def r2t(R: ArrayType) -> CasADiArrayType:
+def r2t(R: CasADiArrayType) -> CasADiArrayType:
     """! Convert rotation matrix to a homogeneous transform.
 
     @param R A 3-by-3 rotation matrix.
@@ -189,7 +192,7 @@ def r2t(R: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def rotx(theta: ArrayType) -> CasADiArrayType:
+def rotx(theta: CasADiArrayType) -> CasADiArrayType:
     """! SO(3) rotation about X axis.
 
     @param theta Angle of rotation (radians).
@@ -204,7 +207,7 @@ def rotx(theta: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def roty(theta: ArrayType) -> CasADiArrayType:
+def roty(theta: CasADiArrayType) -> CasADiArrayType:
     """! SO(3) rotation about Y axis.
 
     @param theta Angle of rotation (radians).
@@ -219,7 +222,7 @@ def roty(theta: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def rotz(theta: ArrayType) -> CasADiArrayType:
+def rotz(theta: CasADiArrayType) -> CasADiArrayType:
     """! SO(3) rotation about Z axis.
 
     @param theta Angle of rotation (radians).
@@ -234,7 +237,7 @@ def rotz(theta: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def rpy2r(rpy: ArrayType, opt: str = "zyx") -> CasADiArrayType:
+def rpy2r(rpy: CasADiArrayType, opt: str = "zyx") -> CasADiArrayType:
     """! Roll-pitch-yaw angles to SO(3) rotation matrix.
 
     @param rpy Roll-Pitch-Yaw angles in radians.
@@ -262,7 +265,7 @@ def rpy2r(rpy: ArrayType, opt: str = "zyx") -> CasADiArrayType:
 
 
 @arrayify_args
-def rt2tr(R: ArrayType, t: ArrayType) -> CasADiArrayType:
+def rt2tr(R: CasADiArrayType, t: CasADiArrayType) -> CasADiArrayType:
     """! Convert rotation and translation to homogeneous transform.
 
     @param R A 3-by-3 rotation matrix.
@@ -276,7 +279,7 @@ def rt2tr(R: ArrayType, t: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def skew(v: ArrayType) -> CasADiArrayType:
+def skew(v: CasADiArrayType) -> CasADiArrayType:
     """! Create skew-symmetric matrix.
 
     If V (1x1) then (order 2) S =
@@ -309,7 +312,7 @@ def skew(v: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def t2r(T: ArrayType) -> CasADiArrayType:
+def t2r(T: CasADiArrayType) -> CasADiArrayType:
     """! Rotational submatrix.
 
     @param Homogenous transformation matrix.
@@ -319,7 +322,7 @@ def t2r(T: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def invt(T: ArrayType) -> CasADiArrayType:
+def invt(T: CasADiArrayType) -> CasADiArrayType:
     """! Inverse of a homogeneous transformation matrix.
 
     @param T Homogeneous transformation matrix.
@@ -331,7 +334,7 @@ def invt(T: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def transl(T: ArrayType) -> CasADiArrayType:
+def transl(T: CasADiArrayType) -> CasADiArrayType:
     """! SE(3) translational homogeneous transform.
 
     @param T Homogeneous transformation matrix.
@@ -341,7 +344,7 @@ def transl(T: ArrayType) -> CasADiArrayType:
 
 
 @arrayify_args
-def unit(v: ArrayType) -> CasADiArrayType:
+def unit(v: CasADiArrayType) -> CasADiArrayType:
     """! Unitize a vector.
 
     @param v A vector of order 3.
@@ -364,7 +367,7 @@ class Quaternion:
         """
         self._q = cs.vertcat(x, y, z, w)
 
-    def split(self) -> Tuple[ArrayType]:
+    def split(self) -> Sequence[CasADiArrayType]:
         """! Split the quaternion into its xyzw parts.
 
         @return The xyzw parts of the quaternion.
@@ -425,7 +428,7 @@ class Quaternion:
         return Quaternion(x / n, y / n, z / n, w / n)
 
     @staticmethod
-    def fromvec(q: ArrayType):
+    def fromvec(q: Union[CasADiArrayType, np.ndarray, Sequence[float]]):
         """! Return a quaternion from a quaternion vector array.
 
         @param q Quaternion as an array.
@@ -438,7 +441,7 @@ class Quaternion:
         return Quaternion(x, y, z, w)
 
     @staticmethod
-    def fromangvec(theta: ArrayType, v: ArrayType):
+    def fromangvec(theta: Union[float, CasADiArrayType], v: ArrayType):
         """! Return a quaternion from angle-vector form.
 
         @param theta Angle of rotation (radians).

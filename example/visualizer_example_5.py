@@ -8,24 +8,16 @@ from optas.visualize import Visualizer
 cwd = pathlib.Path(__file__).parent.resolve()  # path to current working directory
 
 if "lbr" in sys.argv:
-    model = "lbr"
-elif "lwr" in sys.argv:
-    model = "lwr"
-else:
-    model = "lwr"
-
-if model == "lwr":
+    xacro_filename = os.path.join(cwd, "robots", "kuka_lbr", "med7.urdf.xacro")
+    robot_model = optas.RobotModel(xacro_filename=xacro_filename)
+else:  # lwr (default)
     urdf_filename = os.path.join(cwd, "robots", "kuka_lwr", "kuka_lwr.urdf")
     robot_model = optas.RobotModel(urdf_filename=urdf_filename)
 
-elif model == "lbr":
-    xacro_filename = os.path.join(cwd, "robots", "kuka_lbr", "med7.urdf.xacro")
-    robot_model = optas.RobotModel(xacro_filename=xacro_filename)
-
 n = 100
 Q = optas.np.zeros((robot_model.ndof, n))
-qS = robot_model.get_random_joint_positions().toarray().flatten()
-qG = robot_model.get_random_joint_positions().toarray().flatten()
+qS = robot_model.get_random_joint_positions().full().flatten()
+qG = robot_model.get_random_joint_positions().full().flatten()
 for i in range(n):
     alpha = float(i) / float(n - 1)
     Q[:, i] = (1 - alpha) * qS + alpha * qG

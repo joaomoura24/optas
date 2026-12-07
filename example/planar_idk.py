@@ -2,7 +2,6 @@
 # written as an Quadratic Program (QP) applied to a 3 dof planar robot
 
 # Python standard lib
-import sys
 import os
 import pathlib
 
@@ -27,12 +26,12 @@ def main():
     q = builder.add_parameter("q", robot.ndof)
 
     # Forward Differential Kinematics
-    J = robot.get_global_link_linear_jacobian_function(link_ee)
-    quat = robot.get_global_link_quaternion_function(link_ee)
+    J = robot.get_global_link_linear_jacobian(link_ee, q)
+    quat = robot.get_global_link_quaternion(link_ee, q)
     # End-effector orientation
-    phi = lambda q: 2.0 * optas.atan2(quat(q)[2], quat(q)[3])
+    phi = 2.0 * optas.atan2(quat[2], quat[3])
     # Jacobian of the end-effector orientation
-    J_phi = robot.get_global_link_angular_geometric_jacobian_function(link=link_ee)
+    J_phi = robot.get_global_link_angular_geometric_jacobian(link_ee, q)
 
     q_t = [2.39, -2.55, -0.46]
     dx = [0.01, 0.0]  # target end-effector displacement/velocity
@@ -44,13 +43,13 @@ def main():
     # Setting optimization - cost term and constraints
     builder.add_cost_term("cost", optas.sumsqr(dq))
 
-    builder.add_equality_constraint("FDK", (J(q)[0:2, :]) @ dq, dx)
+    builder.add_equality_constraint("FDK", J[0:2, :] @ dq, dx)
 
     builder.add_bound_inequality_constraint("joint", dq_min, dq, dq_max)
 
     #  bounds on orientation
     builder.add_bound_inequality_constraint(
-        "task", -70 * (optas.pi / 180.0), phi(q) + dt * (J_phi(q)[2, :]) @ dq, 0.0
+        "task", -70 * (optas.pi / 180.0), phi + dt * J_phi[2, :] @ dq, 0.0
     )
 
     # setup solver
@@ -66,7 +65,8 @@ def main():
     # solution using the pseudo-inverse approach
     # it should give the same result as the QP for the case that the
     # solution is completely inside all the boundary constraints
-    print(optas.pinv(J(q_t)[0:2, :]) @ dx)
+    J_t = robot.get_global_link_linear_jacobian(link_ee, q_t)
+    print(optas.pinv(J_t[0:2, :]) @ dx)
 
     return 0
 

@@ -62,7 +62,7 @@ q_solution = solution[f"{name}/q"]
 vis = optas.Visualizer()
 
 # Draw goal position and start visualizer
-vis.sphere(0.05, rgb=[0, 1, 0], position=p_goal.toarray().flatten().tolist())
+vis.sphere(0.05, rgb=[0, 1, 0], position=p_goal)
 # vis.robot(robot, q=q_nominal,display_link_names=True,show_links=True)   # nominal
 vis.robot(robot, q=q_solution, display_link_names=True, show_links=True)  # solution
 

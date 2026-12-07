@@ -1,5 +1,6 @@
 import optas
 import numpy as np
+from typing import Callable
 
 NUM_RANDOM = 100
 
@@ -8,11 +9,11 @@ NUM_RANDOM = 100
 #
 
 
-def random_vector(lo=-1, hi=1, n=3):
-    return np.random.uniform(-lo, hi, size=(n,))
+def random_vector(lo: float = -1, hi: float = 1, n: int = 3):
+    return np.random.uniform(lo, hi, size=(n,))
 
 
-def isclose(A: np.ndarray, B: np.ndarray):
+def isclose(A, B):
     return np.isclose(A, B).all()
 
 
@@ -22,8 +23,8 @@ def isclose(A: np.ndarray, B: np.ndarray):
 
 
 class _Test_angle_conv:
-    _optas_result = None  # must call staticmethod on method handle
-    _lib_result = None  # must call staticmethod on method handle
+    _optas_result: Callable  # set by each subclass, as a staticmethod
+    _lib_result: Callable  # set by each subclass, as a staticmethod
 
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):

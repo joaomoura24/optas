@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from scipy.interpolate import interp1d
 from .optimization import Optimization
 from .spatialmath import ArrayType, CasADiArrayType
-from typing import Dict, Tuple, List, Optional
+from typing import Dict, Tuple, List, Mapping, Optional
 
 ################################################################
 # Helpers
@@ -66,7 +66,7 @@ class CasADiSolver:
         self._stats = None
 
         # Bounds of the constraint rows and of x, set in setup
-        self._bounds = None
+        self._bounds: cs.Function  # set in setup
         self._ng = 0
         self._bounds_p_index = np.zeros(0, dtype=int)
         self._rows = None  # functions built on first use of violated_constraints
@@ -204,14 +204,14 @@ class CasADiSolver:
         """! Parameter vector (set using reset_parameters)."""
         return cs.DM(self._p)
 
-    def reset_initial_seed(self, x0: Dict[str, ArrayType]) -> None:
+    def reset_initial_seed(self, x0: Mapping[str, ArrayType]) -> None:
         """! Reset initial seed for the optimization problem.
 
         @param x0 The initial seed, {label: value}; missing labels are zero, unknown labels raise a ValueError.
         """
         self.opt.decision_variables.dict2vec(x0, out=self._x0)
 
-    def reset_parameters(self, p: Dict[str, ArrayType]) -> None:
+    def reset_parameters(self, p: Mapping[str, ArrayType]) -> None:
         """! Reset the parameters for the optimization problem.
 
         @param p The parameters, {label: value}; missing labels are zero, unknown labels raise a ValueError.
@@ -278,7 +278,7 @@ class CasADiSolver:
         return self.stats()["iter_count"]
 
     def _vectors(
-        self, x: Dict[str, ArrayType], p: Optional[Dict[str, ArrayType]]
+        self, x: Mapping[str, ArrayType], p: Optional[Mapping[str, ArrayType]]
     ) -> Tuple[np.ndarray, np.ndarray]:
         """! Vectorize x and p (when p is None, the parameters set by reset_parameters)."""
         xv = self.opt.decision_variables.dict2vec(x)
@@ -288,8 +288,8 @@ class CasADiSolver:
 
     def violated_constraints(
         self,
-        x: Dict[str, ArrayType],
-        p: Optional[Dict[str, ArrayType]] = None,
+        x: Mapping[str, ArrayType],
+        p: Optional[Mapping[str, ArrayType]] = None,
         tol: float = 1e-6,
     ) -> List["ViolatedConstraint"]:
         """! Return the constraints that x violates, e.g. to see why a solve failed.
@@ -324,7 +324,7 @@ class CasADiSolver:
         return violated
 
     def evaluate_cost(
-        self, x: Dict[str, ArrayType], p: Optional[Dict[str, ArrayType]] = None
+        self, x: Mapping[str, ArrayType], p: Optional[Mapping[str, ArrayType]] = None
     ) -> float:
         """! Evaluate the cost function.
 
@@ -335,7 +335,7 @@ class CasADiSolver:
         return float(self.opt.f(*self._vectors(x, p)))
 
     def evaluate_cost_terms(
-        self, x: Dict[str, ArrayType], p: Optional[Dict[str, ArrayType]] = None
+        self, x: Mapping[str, ArrayType], p: Optional[Mapping[str, ArrayType]] = None
     ) -> Dict[str, float]:
         """! Evaluate each cost term.
 

@@ -1,6 +1,7 @@
 import pytest
 import optas
 import numpy as np
+from typing import Callable
 from scipy.spatial.transform import Rotation as Rot
 
 NUM_RANDOM = 100
@@ -10,7 +11,7 @@ NUM_RANDOM = 100
 #
 
 
-def random_number(lo=-1, hi=1):
+def random_number(lo: float = -1, hi: float = 1):
     return np.random.uniform(lo, hi)
 
 
@@ -18,8 +19,8 @@ def random_angle():
     return random_number(lo=-np.pi, hi=np.pi)
 
 
-def random_vector(lo=-1, hi=1, n=3):
-    return np.random.uniform(-lo, hi, size=(n,))
+def random_vector(lo: float = -1, hi: float = 1, n: int = 3):
+    return np.random.uniform(lo, hi, size=(n,))
 
 
 def random_rotation_matrix():
@@ -42,7 +43,7 @@ def to_numpy(A):
     return A.toarray() if isinstance(A, optas.DM) else A
 
 
-def isclose(A: np.ndarray, B: np.ndarray):
+def isclose(A, B):
     return np.isclose(to_numpy(A), to_numpy(B)).all()
 
 
@@ -275,7 +276,7 @@ class Test_r2t:
 
 
 class _Test_rot:
-    _optas_result = None  # must call staticmethod on method handle
+    _optas_result: Callable  # set by each subclass, as a staticmethod
 
     @staticmethod
     def _lib_result(theta, dim):
@@ -330,7 +331,8 @@ class Test_rpy2r:
             opt_ = "yxz"
         else:
             opt_ = opt
-        return Rot.from_euler(opt_, rpy).as_matrix()
+        # R = R_a(yaw) R_b(pitch) R_c(roll) for opt "abc": intrinsic "ABC" of (y, p, r)
+        return Rot.from_euler(opt_.upper(), rpy[::-1]).as_matrix()
 
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):
@@ -366,7 +368,7 @@ class Test_rt2tr:
             t = random_vector()
             T = optas.rt2tr(R, t)
             assert isclose(T[:3, :3].toarray(), R)
-            assert isclose(T[:3, 3].toarray(), t)
+            assert isclose(T[:3, 3].toarray().flatten(), t)
             assert isclose(T[3, :].toarray(), [0, 0, 0, 1])
 
     def test_symbolic_output(self):
@@ -495,7 +497,7 @@ class Test_unit:
             v = random_vector()
             _optas_result = self._optas_result(v)
             _lib_result = self._lib_result(v)
-            assert isclose(_optas_result, _lib_result)
+            assert isclose(_optas_result.toarray().flatten(), _lib_result)
 
     def test_symbolic_output(self):
         v = optas.SX.sym("v", 3)

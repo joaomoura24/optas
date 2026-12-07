@@ -1,9 +1,10 @@
 import casadi as cs
-from casadi import *
+from casadi import *  # pyright: ignore[reportWildcardImportFromLibrary]
 from .spatialmath import *
-from .models import RobotModel, TaskModel
-from .builder import OptimizationBuilder
-from .solver import CasADiSolver
+from .models import RobotModel as RobotModel
+from .models import TaskModel as TaskModel
+from .builder import OptimizationBuilder as OptimizationBuilder
+from .solver import CasADiSolver as CasADiSolver
 
 
 def __getattr__(name):
@@ -16,7 +17,7 @@ def __getattr__(name):
 
 
 @arrayify_args
-def deg2rad(x: ArrayType) -> Union[cs.DM, cs.SX]:
+def deg2rad(x: CasADiArrayType) -> Union[cs.DM, cs.SX]:
     """! Convert degrees to radians.
 
     @param x An array containing angles in degrees.
@@ -26,7 +27,7 @@ def deg2rad(x: ArrayType) -> Union[cs.DM, cs.SX]:
 
 
 @arrayify_args
-def rad2deg(x: ArrayType) -> Union[cs.DM, cs.SX]:
+def rad2deg(x: CasADiArrayType) -> Union[cs.DM, cs.SX]:
     """! Convert radians to degrees.
 
     @param x An array containing angles in radians.
@@ -37,7 +38,7 @@ def rad2deg(x: ArrayType) -> Union[cs.DM, cs.SX]:
 
 @arrayify_args
 def clip(
-    x: ArrayType, lo: Union[float, ArrayType], hi: Union[float, ArrayType]
+    x: CasADiArrayType, lo: CasADiArrayType, hi: CasADiArrayType
 ) -> Union[cs.DM, cs.SX]:
     """! Clip (limit) the values in an array.
 

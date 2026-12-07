@@ -1,6 +1,6 @@
 import sys
 import pathlib
-import importlib
+import importlib.util
 import runpy
 import pytest
 
@@ -14,6 +14,7 @@ sys.path.append(str(examples_path.absolute()))
 
 def import_module(path):
     spec = importlib.util.spec_from_file_location("user_module", path)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules["module.name"] = module
     spec.loader.exec_module(module)

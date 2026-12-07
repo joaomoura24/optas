@@ -3,7 +3,7 @@
 import os
 import time
 import warnings
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import casadi as cs
 import numpy as np
@@ -31,7 +31,8 @@ def _vec(value: ArrayType) -> np.ndarray:
 def _color(rgb: Optional[ArrayType], default=(1.0, 1.0, 1.0)) -> Tuple[int, int, int]:
     """! RGB in [0, 1] (default when None) as the uint8 tuple viser takes."""
     rgb = default if rgb is None else _vec(rgb)[:3]
-    return tuple(int(round(255 * float(c))) for c in rgb)
+    r, g, b = (int(round(255 * float(c))) for c in rgb)
+    return r, g, b
 
 
 def _opacity(alpha: float) -> Optional[float]:
@@ -63,13 +64,13 @@ def _wxyz(
     return np.array([w, x, y, z])
 
 
-def _alphas(alpha_spec: Optional[Dict], n: int) -> List[float]:
+def _alphas(alpha_spec: Optional[Dict[str, Any]], n: int) -> List[float]:
     """! Transparency of each of the n elements of a trajectory.
 
     Styles: "none" (all 1), "const" (all alpha), "A" (from alpha_min to alpha_max),
     "B" (alpha_min, last alpha_max), "C" (alpha_start, alpha_mid..., alpha_end).
     """
-    spec = {"style": "none"} if alpha_spec is None else alpha_spec
+    spec: Dict[str, Any] = {"style": "none"} if alpha_spec is None else alpha_spec
     style = spec["style"]
     lo, hi = spec.get("alpha_min", 0.1), spec.get("alpha_max", 1.0)
     if style == "none":
@@ -373,7 +374,7 @@ class Visualizer:
         mesh = self._load_mesh(filename, scale)
         if mesh is None:
             return None
-        pose = dict(
+        pose: Dict[str, Any] = dict(
             wxyz=_wxyz(orientation, euler_seq, euler_degrees), position=_vec(position)
         )
         if rgb is not None:
@@ -387,9 +388,10 @@ class Visualizer:
             )
         if texture_filename is not None:
             from PIL import Image  # viser depends on pillow
+            from trimesh.visual import TextureVisuals
 
             mesh = mesh.copy()
-            mesh.visual = trimesh.visual.TextureVisuals(
+            mesh.visual = TextureVisuals(
                 uv=mesh.visual.uv, image=Image.open(texture_filename)
             )
         return self.server.scene.add_mesh_trimesh(self._name("mesh"), mesh, **pose)
@@ -496,9 +498,11 @@ class Visualizer:
         handles = []
         for i, T_link, geometry, rgb in visuals.visuals:
             T = link_tfs[i] @ T_link
-            pose = dict(wxyz=_wxyz_from_matrix(T[:3, :3]), position=T[:3, 3])
-            style = dict(color=_color(rgb), opacity=_opacity(alpha))
-            if isinstance(geometry, Mesh):
+            pose: Dict[str, Any] = dict(
+                wxyz=_wxyz_from_matrix(T[:3, :3]), position=T[:3, 3]
+            )
+            style: Dict[str, Any] = dict(color=_color(rgb), opacity=_opacity(alpha))
+            if isinstance(geometry, Mesh) and geometry.filename is not None:
                 filename = geometry.filename
                 if not os.path.exists(filename):
                     filename = os.path.join(visuals.dirname, filename)
@@ -508,7 +512,7 @@ class Visualizer:
                 handle = scene.add_mesh_simple(
                     self._name("robot"), mesh.vertices, mesh.faces, **style, **pose
                 )
-            elif isinstance(geometry, Box):
+            elif isinstance(geometry, Box) and geometry.size is not None:
                 handle = scene.add_box(
                     self._name("robot"), dimensions=geometry.size, **style, **pose
                 )
@@ -526,17 +530,17 @@ class Visualizer:
                 )
             else:
                 continue
-            handle._optas_link = (i, T_link)  # to move it with the robot
+            setattr(handle, "_optas_link", (i, T_link))  # to move it with the robot
             handles.append(handle)
 
         for i, name in enumerate(visuals.link_names):
             if show_links:
                 handle = self.link(link_tfs[i], axis_scale=link_axis_scale)
-                handle._optas_link = (i, np.eye(4))
+                setattr(handle, "_optas_link", (i, np.eye(4)))
                 handles.append(handle)
             if display_link_names:
                 handle = self.text(name, link_tfs[i][:3, 3])
-                handle._optas_link = (i, np.eye(4))
+                setattr(handle, "_optas_link", (i, np.eye(4)))
                 handles.append(handle)
 
         return handles
@@ -578,7 +582,7 @@ class Visualizer:
         """
         Q = np.asarray(Q, dtype=float).reshape(robot_model.ndof, -1)
         n = Q.shape[1]
-        options = dict(
+        options: Dict[str, Any] = dict(
             show_links=show_links,
             link_axis_scale=link_axis_scale,
             display_link_names=display_link_names,
@@ -634,6 +638,8 @@ class Visualizer:
             end = time.time() + float(self._quit_after_delay)
 
         period = max([d for d, _ in self._animations], default=0.0)
+        # The play checkbox and time slider, when there are animations
+        play = slider = None
         if period > 0.0:
             gui = self.server.gui
             play = gui.add_checkbox("Play", initial_value=True)
@@ -649,12 +655,13 @@ class Visualizer:
         try:
             t0 = time.time()
             while end is None or time.time() < end:
-                if period > 0.0 and play.value:
-                    t = (time.time() - t0) % period
-                    slider.value = t
-                    self.show_time(t)
-                elif period > 0.0:
-                    t0 = time.time() - slider.value  # resume from the slider
+                if play is not None and slider is not None:
+                    if play.value:
+                        t = (time.time() - t0) % period
+                        slider.value = t
+                        self.show_time(t)
+                    else:
+                        t0 = time.time() - slider.value  # resume from the slider
                 time.sleep(0.02)
         except KeyboardInterrupt:
             pass
