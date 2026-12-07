@@ -1,5 +1,6 @@
 import optas
 import matplotlib.pyplot as plt
+from matplotlib.patches import Circle
 from matplotlib.animation import FuncAnimation
 
 
@@ -7,7 +8,7 @@ class Planner:
     def __init__(self):
         # Planner attributes
         dt = 0.1  # time step
-        obs = [0, 0]  # obstacle position
+        obs = (0.0, 0.0)  # obstacle position
         obs_rad = 0.2  # obstacle radii
 
         # Setup point mass model
@@ -76,6 +77,7 @@ class Planner:
         self.obs_rad = obs_rad
         self.duration = float(T - 1) * dt  # task duration
         self.point_mass = point_mass
+        self.dlim = dlim
 
     def plan(self, init, goal):
         self.solver.reset_parameters({"init": init, "goal": goal})
@@ -151,6 +153,7 @@ class Controller:
         self.obs_rad = obs_rad
         self.duration = float(T - 1) * dt  # task duration
         self.point_mass = point_mass
+        self.dlim = dlim
         self.solution = None
 
     def next_state(self, curr, dcurr, goal, obs):
@@ -176,8 +179,8 @@ class Animate:
     def __init__(self, animate):
         # Setup planner
         self.planner = Planner()
-        self.init = [-1, -1]
-        self.goal = [1, 1]
+        self.init = (-1.0, -1.0)
+        self.goal = (1.0, 1.0)
         self.plan_y, self.plan_dy = self.planner.plan(self.init, self.goal)
 
         # Setup current state and controller
@@ -201,22 +204,19 @@ class Animate:
         )
         self.ax["birdseye"].plot(self.X[0, :], self.X[1, :], "-kx", label="plan")
         self.ax["birdseye"].add_patch(
-            plt.Circle(
-                self.init, radius=self.planner.pm_radius, color="green", alpha=0.5
-            )
+            Circle(self.init, radius=self.planner.pm_radius, color="green", alpha=0.5)
         )
         self.ax["birdseye"].add_patch(
-            plt.Circle(self.goal, radius=self.planner.pm_radius, color="red", alpha=0.5)
+            Circle(self.goal, radius=self.planner.pm_radius, color="red", alpha=0.5)
         )
         self.dt = self.planner.dt
-        self.obs_pos = optas.np.array(self.planner.obs)
-        self.obs_visual = plt.Circle(
-            self.obs_pos, radius=self.planner.obs_rad, color="black"
+        self.obs_visual = Circle(
+            self.planner.obs, radius=self.planner.obs_rad, color="black"
         )
         self.ax["birdseye"].add_patch(self.obs_visual)
         self.ax["birdseye"].set_aspect("equal")
-        self.ax["birdseye"].set_xlim(*self.planner.point_mass.dlim[0])
-        self.ax["birdseye"].set_ylim(*self.planner.point_mass.dlim[0])
+        self.ax["birdseye"].set_xlim(*self.planner.dlim[0])
+        self.ax["birdseye"].set_ylim(*self.planner.dlim[0])
         self.ax["birdseye"].set_title("Birdseye View")
         self.ax["birdseye"].set_xlabel("x")
         self.ax["birdseye"].set_ylabel("y")
@@ -228,7 +228,7 @@ class Animate:
         self.ax["position"].set_ylabel("Position")
         self.ax["position"].set_xlim(0, self.planner.duration)
 
-        axlim = max([abs(l) for l in self.planner.point_mass.dlim[0]])
+        axlim = max([abs(l) for l in self.planner.dlim[0]])
         self.ax["position"].set_ylim(-axlim, axlim)
 
         self.ax["velocity"].plot(self.t, self.dX[0, :], "-rx", label="plan-dx")
@@ -236,10 +236,10 @@ class Animate:
         (self.pm_vel_curr_x,) = self.ax["velocity"].plot([], [], "or", label="curr-dx")
         (self.pm_vel_curr_y,) = self.ax["velocity"].plot([], [], "ob", label="curr-dy")
         self.ax["velocity"].axhline(
-            self.planner.point_mass.dlim[1][0], color="red", linestyle="--"
+            self.planner.dlim[1][0], color="red", linestyle="--"
         )
         self.ax["velocity"].axhline(
-            self.planner.point_mass.dlim[1][1],
+            self.planner.dlim[1][1],
             color="red",
             linestyle="--",
             label="limit",
@@ -248,7 +248,7 @@ class Animate:
         self.ax["velocity"].set_xlabel("Time")
 
         self.ax["velocity"].set_xlim(0, self.planner.duration)
-        axlim = max([abs(1.5 * l) for l in self.planner.point_mass.dlim[1]])
+        axlim = max([abs(1.5 * l) for l in self.planner.dlim[1]])
         self.ax["velocity"].set_ylim(-axlim, axlim)
 
         for a in self.ax.values():
@@ -260,7 +260,7 @@ class Animate:
             return
         self.pos_line = self.ax["position"].axvline(color="blue", alpha=0.5)
         self.vel_line = self.ax["velocity"].axvline(color="blue", alpha=0.5)
-        self.pm_visual = plt.Circle(
+        self.pm_visual = Circle(
             self.init, radius=self.planner.pm_radius, color="blue", alpha=0.5
         )
         self.frames = list(range(self.planner.T))
@@ -328,7 +328,7 @@ class Animate:
         self.mpc_line.set_xdata(mpc_plan[0, :])
         self.mpc_line.set_ydata(mpc_plan[1, :])
 
-        self.pm_visual.set_center(mpc_plan[:, 0])
+        self.pm_visual.set_center((mpc_plan[0, 0], mpc_plan[1, 0]))
         self.ax["birdseye"].add_patch(self.pm_visual)
 
         return (

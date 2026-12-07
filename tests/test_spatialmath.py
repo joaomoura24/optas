@@ -1,6 +1,7 @@
 import pytest
 import optas
 import numpy as np
+from typing import Callable
 from scipy.spatial.transform import Rotation as Rot
 
 NUM_RANDOM = 100
@@ -275,7 +276,7 @@ class Test_r2t:
 
 
 class _Test_rot:
-    _optas_result = None  # must call staticmethod on method handle
+    _optas_result: Callable  # set by each subclass, as a staticmethod
 
     @staticmethod
     def _lib_result(theta, dim):

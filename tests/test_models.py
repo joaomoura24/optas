@@ -415,7 +415,7 @@ class TestRobotModel:
 
     def test_get_random_pose_in_global_link(self):
         with pytest.raises(TypeError):
-            self.model.get_random_pose_in_global_link()
+            self.model.get_random_pose_in_global_link()  # pyright: ignore[reportCallIssue]
 
         max_radius = np.linalg.norm([3, 0, 1.5])  # prismatic joint at upper limit
 

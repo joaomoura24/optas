@@ -127,7 +127,7 @@ def main(vis=True):
     vis.robot(robot_model, q0, alpha=0.5)
     vis.grid_floor()
     for i in range(6):
-        vis.sphere(radius=obsrad[i], position=obs[:, i], rgb=[1.0, 0.0, 0.0])
+        vis.sphere(radius=float(obsrad[i]), position=obs[:, i], rgb=[1.0, 0.0, 0.0])
 
     for link_name in link_names:
         postraj = optas.DM.zeros(3, T)

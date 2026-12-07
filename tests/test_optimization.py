@@ -1,4 +1,5 @@
 import optas
+from optas.optimization import Optimization
 from optas.sx_container import SXContainer
 import numpy as np
 
@@ -27,7 +28,7 @@ def test_optimization():
     ct["c1"] = p[0] * optas.sumsqr(x)
     ct["c2"] = p[1] * x[0]
 
-    opt = optas.optimization.Optimization(dv, pr, ct)
+    opt = Optimization(dv, pr, ct)
     assert opt.nx == 6 and opt.np == 2
     assert opt.models == [] and opt.constraint_rows == {}
     assert opt.quadratic_cost and not opt.has_discrete_variables()
@@ -48,7 +49,7 @@ def test_quadratic_cost():
     dv, pr = containers()
     ct = SXContainer()
     ct["c"] = optas.cos(optas.sumsqr(dv.vec()))
-    assert not optas.optimization.Optimization(dv, pr, ct).quadratic_cost
+    assert not Optimization(dv, pr, ct).quadratic_cost
 
 
 def test_constraint_rows():
@@ -62,7 +63,7 @@ def test_constraint_rows():
         "box": (optas.DM([-1.0, -2.0]), x[3:5], optas.DM([1.0, 2.0])),  # array bounds
         "param": (p[0], x[5], p[0] + p[1]),  # bounds that depend on parameters
     }
-    opt = optas.optimization.Optimization(dv, pr, ct, rows)
+    opt = Optimization(dv, pr, ct, rows)
 
     # one row per element, in the order the constraints were given
     assert list(opt.constraint_rows) == ["eq", "ineq", "box", "param"]
@@ -80,4 +81,4 @@ def test_discrete_variables():
     dv.variable_is_discrete("n")
     ct = SXContainer()
     ct["c"] = optas.sumsqr(dv.vec())
-    assert optas.optimization.Optimization(dv, pr, ct).has_discrete_variables()
+    assert Optimization(dv, pr, ct).has_discrete_variables()

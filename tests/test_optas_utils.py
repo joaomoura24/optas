@@ -1,5 +1,6 @@
 import optas
 import numpy as np
+from typing import Callable
 
 NUM_RANDOM = 100
 
@@ -22,8 +23,8 @@ def isclose(A, B):
 
 
 class _Test_angle_conv:
-    _optas_result = None  # must call staticmethod on method handle
-    _lib_result = None  # must call staticmethod on method handle
+    _optas_result: Callable  # set by each subclass, as a staticmethod
+    _lib_result: Callable  # set by each subclass, as a staticmethod
 
     def test_numerical_output(self):
         for _ in range(NUM_RANDOM):
