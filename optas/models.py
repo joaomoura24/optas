@@ -4,17 +4,25 @@ import os
 import functools
 import pathlib
 
-import casadi as cs
-
-from typing import Callable, Optional, Union
+from typing import Callable, Optional, Union, TypeVar, ParamSpec, overload
 
 # https://pypi.org/project/urdf-parser-py
 from urdf_parser_py.urdf import URDF, Joint, JointLimit, Link, Pose
 
+# Also provides cs (casadi) and np (numpy)
 from .spatialmath import *
 
+_R = TypeVar("_R")
+_P = ParamSpec("_P")
 
-def listify_output(fun: Callable = None, *, n_states: int = 1) -> Callable:
+
+@overload
+def listify_output(fun: Callable[_P, _R]) -> Callable[_P, _R]: ...
+@overload
+def listify_output(
+    fun: None = None, *, n_states: int = 1
+) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]: ...
+def listify_output(fun=None, *, n_states: int = 1):
     """! Decorator that handles the output of Model methods.
 
     Used as @listify_output, or as @listify_output(n_states=2) for a method that takes
@@ -592,7 +600,7 @@ class RobotModel(Model):
 
         def randq(max_tries=10000):
             for _ in range(max_tries):
-                q = cs.DM(cs.np.random.uniform(lo, hi))
+                q = cs.DM(np.random.uniform(lo, hi))
                 if in_box(q):
                     return q
             raise RuntimeError(
@@ -713,7 +721,9 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_global_link_transform(self, link: str, q: ArrayType) -> CasADiArrayType:
+    def get_global_link_transform(
+        self, link: str, q: CasADiArrayType
+    ) -> CasADiArrayType:
         """! Get the link transform in the global frame for a given joint state q.
 
         @param link Name of the end-effector link.
@@ -777,7 +787,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_transform(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the link transform in a given base frame.
 
@@ -816,7 +826,9 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_global_link_position(self, link: str, q: ArrayType) -> CasADiArrayType:
+    def get_global_link_position(
+        self, link: str, q: CasADiArrayType
+    ) -> CasADiArrayType:
         """! Get the link position in the global frame for a given joint state q.
 
         @param link Name of the end-effector link.
@@ -842,7 +854,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_position(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the link position in a given base frame.
 
@@ -878,7 +890,9 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_global_link_rotation(self, link: str, q: ArrayType) -> CasADiArrayType:
+    def get_global_link_rotation(
+        self, link: str, q: CasADiArrayType
+    ) -> CasADiArrayType:
         """! Get the link rotation in the global frame for a given joint state q.
 
         @param link Name of the end-effector link.
@@ -904,7 +918,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_rotation(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the rotation matrix for a link in a given base frame.
 
@@ -941,7 +955,9 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_global_link_quaternion(self, link: str, q: ArrayType) -> CasADiArrayType:
+    def get_global_link_quaternion(
+        self, link: str, q: CasADiArrayType
+    ) -> CasADiArrayType:
         """! Get a quaternion in the global frame.
 
         @param link Name of the end-effector link.
@@ -1001,7 +1017,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_quaternion(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the quaternion defined in a given base frame.
 
@@ -1040,7 +1056,7 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_global_link_rpy(self, link: str, q: ArrayType) -> CasADiArrayType:
+    def get_global_link_rpy(self, link: str, q: CasADiArrayType) -> CasADiArrayType:
         """! Get the Roll-Pitch-Yaw angles in the global frame.
 
         @param link Name of the end-effector link.
@@ -1059,7 +1075,9 @@ class RobotModel(Model):
 
     @arrayify_args
     @listify_output
-    def get_link_rpy(self, link: str, q: ArrayType, base_link: str) -> CasADiArrayType:
+    def get_link_rpy(
+        self, link: str, q: CasADiArrayType, base_link: str
+    ) -> CasADiArrayType:
         """! Get the the Roll-Pitch-Yaw angles defined in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1092,7 +1110,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_geometric_jacobian(
-        self, link: str, q: ArrayType
+        self, link: str, q: CasADiArrayType
     ) -> CasADiArrayType:
         """! Compute the geometric Jacobian matrix in the global frame.
 
@@ -1161,7 +1179,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_analytical_jacobian(
-        self, link: str, q: ArrayType
+        self, link: str, q: CasADiArrayType
     ) -> CasADiArrayType:
         """! Compute the analytical Jacobian matrix in the global frame.
 
@@ -1217,7 +1235,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_geometric_jacobian(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the geometric jacobian of a link relative to a base link.
 
@@ -1264,7 +1282,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_analytical_jacobian(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Compute the analytical Jacobian matrix relative to a base link.
 
@@ -1309,7 +1327,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_linear_jacobian(
-        self, link: str, q: ArrayType
+        self, link: str, q: CasADiArrayType
     ) -> CasADiArrayType:
         """! Compute the linear part of the geometric jacobian in the global frame.
 
@@ -1344,7 +1362,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_linear_jacobian(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the linear part of the geometric jacobian relative to a base link, d(p_rel)/dq.
 
@@ -1379,7 +1397,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_angular_geometric_jacobian(
-        self, link: str, q: ArrayType
+        self, link: str, q: CasADiArrayType
     ) -> CasADiArrayType:
         """! Compute the angular part of the geometric jacobian in the global frame.
 
@@ -1415,7 +1433,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_angular_analytical_jacobian(
-        self, link: str, q: ArrayType
+        self, link: str, q: CasADiArrayType
     ) -> CasADiArrayType:
         """! Compute the angular part of the analytical Jacobian matrix in the global frame.
 
@@ -1454,7 +1472,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_angular_geometric_jacobian(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Get the angular part of the geometric jacobian relative to a base link.
 
@@ -1493,7 +1511,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_angular_analytical_jacobian(
-        self, link: str, q: ArrayType, base_link: str
+        self, link: str, q: CasADiArrayType, base_link: str
     ) -> CasADiArrayType:
         """! Compute the angular part of the analytical Jacobian matrix relative to a base link.
 
@@ -1536,7 +1554,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_log(
-        self, link: str, q: ArrayType, R_target: Optional[ArrayType] = None
+        self, link: str, q: CasADiArrayType, R_target: Optional[CasADiArrayType] = None
     ) -> CasADiArrayType:
         """! Logarithm map of the link orientation in the global frame, e = log3(R_target^T R).
 
@@ -1571,7 +1589,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_log_jacobian(
-        self, link: str, q: ArrayType, R_target: Optional[ArrayType] = None
+        self, link: str, q: CasADiArrayType, R_target: Optional[CasADiArrayType] = None
     ) -> CasADiArrayType:
         """! Jacobian of get_global_link_log with respect to q, jlog3(e) @ R^T @ J_w.
 
@@ -1612,9 +1630,9 @@ class RobotModel(Model):
     def get_link_log(
         self,
         link: str,
-        q: ArrayType,
+        q: CasADiArrayType,
         base_link: str,
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Logarithm map of the link orientation relative to a base link, e = log3(R_target^T R_rel).
 
@@ -1658,9 +1676,9 @@ class RobotModel(Model):
     def get_link_log_jacobian(
         self,
         link: str,
-        q: ArrayType,
+        q: CasADiArrayType,
         base_link: str,
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Jacobian of get_link_log with respect to q, jlog3(e) @ R_rel^T @ J_w.
 
@@ -1872,10 +1890,10 @@ class RobotModel(Model):
     def get_global_link_jacobian_dot(
         self,
         link: str,
-        q: ArrayType,
-        dq: ArrayType,
+        q: CasADiArrayType,
+        dq: CasADiArrayType,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Time derivative dJ/dt of a Jacobian in the global frame.
 
@@ -1917,10 +1935,10 @@ class RobotModel(Model):
     def get_global_link_jacobian_dot_times_dq(
         self,
         link: str,
-        q: ArrayType,
-        dq: ArrayType,
+        q: CasADiArrayType,
+        dq: CasADiArrayType,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! The product dJ/dt dq for a Jacobian in the global frame, computed without forming dJ/dt.
 
@@ -1963,9 +1981,9 @@ class RobotModel(Model):
     def get_global_link_jacobian_hessian(
         self,
         link: str,
-        q: ArrayType,
+        q: CasADiArrayType,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Derivative of a Jacobian in the global frame with respect to q, [dJ/dq_0, ..., dJ/dq_(ndof-1)].
 
@@ -2004,11 +2022,11 @@ class RobotModel(Model):
     def get_link_jacobian_dot(
         self,
         link: str,
-        q: ArrayType,
-        dq: ArrayType,
+        q: CasADiArrayType,
+        dq: CasADiArrayType,
         base_link: str,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Time derivative dJ/dt of a Jacobian relative to a base link.
 
@@ -2057,11 +2075,11 @@ class RobotModel(Model):
     def get_link_jacobian_dot_times_dq(
         self,
         link: str,
-        q: ArrayType,
-        dq: ArrayType,
+        q: CasADiArrayType,
+        dq: CasADiArrayType,
         base_link: str,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! The product dJ/dt dq for a Jacobian relative to a base link, computed without forming dJ/dt.
 
@@ -2110,10 +2128,10 @@ class RobotModel(Model):
     def get_link_jacobian_hessian(
         self,
         link: str,
-        q: ArrayType,
+        q: CasADiArrayType,
         base_link: str,
         kind: str = "geometric",
-        R_target: Optional[ArrayType] = None,
+        R_target: Optional[CasADiArrayType] = None,
     ) -> CasADiArrayType:
         """! Derivative of a Jacobian relative to a base link with respect to q, [dJ/dq_0, ..., dJ/dq_(ndof-1)].
 
@@ -2153,7 +2171,11 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_link_axis(
-        self, link: str, q: ArrayType, axis: Union[str, ArrayType], base_link: str
+        self,
+        link: str,
+        q: CasADiArrayType,
+        axis: Union[str, CasADiArrayType],
+        base_link: str,
     ) -> CasADiArrayType:
         """! Compute the link axis, this is a direction vector defined in the end-effector frame (e.g. the x/y/z link axis).
 
@@ -2188,7 +2210,7 @@ class RobotModel(Model):
     def get_link_axis_function(
         self,
         link: str,
-        axis: Union[str, ArrayType],
+        axis: Union[str, CasADiArrayType],
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
@@ -2214,7 +2236,7 @@ class RobotModel(Model):
     @arrayify_args
     @listify_output
     def get_global_link_axis(
-        self, link: str, q: ArrayType, axis: Union[str, ArrayType]
+        self, link: str, q: CasADiArrayType, axis: Union[str, CasADiArrayType]
     ) -> CasADiArrayType:
         """! Compute the link axis, this is a direction vector defined in the end-effector frame (e.g. the x/y/z link axis) in the global frame.
 
@@ -2228,7 +2250,7 @@ class RobotModel(Model):
     def get_global_link_axis_function(
         self,
         link: str,
-        axis: Union[str, ArrayType],
+        axis: Union[str, CasADiArrayType],
         n: int = 1,
         numpy_output: bool = False,
     ) -> cs.Function:
