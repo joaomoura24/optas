@@ -4,7 +4,17 @@ import os
 import functools
 import pathlib
 
-from typing import Callable, Optional, Union, TypeVar, ParamSpec, overload
+from typing import (
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Tuple,
+    Union,
+    TypeVar,
+    ParamSpec,
+    overload,
+)
 
 # https://pypi.org/project/urdf-parser-py
 from urdf_parser_py.urdf import URDF, Joint, JointLimit, Link, Pose

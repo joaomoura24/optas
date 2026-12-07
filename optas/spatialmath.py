@@ -5,7 +5,7 @@ import inspect
 import casadi as cs
 import numpy as np
 from casadi import sin, cos, vec
-from typing import List, Dict, Tuple, Union, Callable, Sequence, TypeVar
+from typing import List, Tuple, Union, Callable, Sequence, TypeVar
 
 _R = TypeVar("_R")
 
