@@ -5,12 +5,12 @@ import inspect
 import casadi as cs
 import numpy as np
 from casadi import sin, cos, vec
-from typing import List, Dict, Tuple, Union, Callable, TypeVar
+from typing import List, Dict, Tuple, Union, Callable, Sequence, TypeVar
 
 _R = TypeVar("_R")
 
 ## Accepted array types.
-ArrayType = Union[cs.DM, cs.SX, List[float], Tuple[float], np.ndarray, float, int]
+ArrayType = Union[cs.DM, cs.SX, List[float], Tuple[float, ...], np.ndarray, float, int]
 
 ## CasADi array types typically returned by OpTaS methods.
 CasADiArrayType = Union[cs.DM, cs.SX]
@@ -367,7 +367,7 @@ class Quaternion:
         """
         self._q = cs.vertcat(x, y, z, w)
 
-    def split(self) -> Tuple[ArrayType]:
+    def split(self) -> Sequence[CasADiArrayType]:
         """! Split the quaternion into its xyzw parts.
 
         @return The xyzw parts of the quaternion.
@@ -428,7 +428,7 @@ class Quaternion:
         return Quaternion(x / n, y / n, z / n, w / n)
 
     @staticmethod
-    def fromvec(q: ArrayType):
+    def fromvec(q: Union[CasADiArrayType, np.ndarray, Sequence[float]]):
         """! Return a quaternion from a quaternion vector array.
 
         @param q Quaternion as an array.
@@ -441,7 +441,7 @@ class Quaternion:
         return Quaternion(x, y, z, w)
 
     @staticmethod
-    def fromangvec(theta: ArrayType, v: ArrayType):
+    def fromangvec(theta: Union[float, CasADiArrayType], v: ArrayType):
         """! Return a quaternion from angle-vector form.
 
         @param theta Angle of rotation (radians).

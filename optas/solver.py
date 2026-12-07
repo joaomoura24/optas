@@ -66,7 +66,7 @@ class CasADiSolver:
         self._stats = None
 
         # Bounds of the constraint rows and of x, set in setup
-        self._bounds = None
+        self._bounds: cs.Function  # set in setup
         self._ng = 0
         self._bounds_p_index = np.zeros(0, dtype=int)
         self._rows = None  # functions built on first use of violated_constraints

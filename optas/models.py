@@ -22,7 +22,7 @@ def listify_output(fun: Callable[_P, _R]) -> Callable[_P, _R]: ...
 def listify_output(
     fun: None = None, *, n_states: int = 1
 ) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]: ...
-def listify_output(fun=None, *, n_states: int = 1):
+def listify_output(fun: Optional[Callable] = None, *, n_states: int = 1) -> Callable:
     """! Decorator that handles the output of Model methods.
 
     Used as @listify_output, or as @listify_output(n_states=2) for a method that takes
@@ -68,6 +68,83 @@ def listify_output(fun=None, *, n_states: int = 1):
     return listify
 
 
+class _ListFunction:
+    """! A function of n joint states given as the columns of each input, returning a list."""
+
+    def __init__(self, F, n):
+        self.F = F
+        self.n = n
+
+    @arrayify_args
+    def __call__(self, *Q):
+        for X in Q:
+            assert (
+                X.shape[1] == self.n
+            ), f"expected input with {self.n} columns, got {X.shape[0]}-by-{X.shape[1]}"
+        return [self.F(*x) for x in zip(*map(cs.horzsplit, Q))]
+
+    def size_in(self, i):
+        return self.F.size_in(i)
+
+    def size_out(self, i):
+        return self.F.size_out(i)
+
+    def size1_in(self, i):
+        return self.F.size1_in(i)
+
+    def size1_out(self, i):
+        return self.F.size1_out(i)
+
+    def size2_in(self, i):
+        return self.F.size2_in(i)
+
+    def size2_out(self, i):
+        return self.F.size2_out(i)
+
+    def numel_in(self):
+        return self.F.numel_in()
+
+    def numel_out(self):
+        return self.F.numel_out()
+
+
+class _NumpyOutputFunction:
+    """! A function that returns NumPy arrays."""
+
+    def __init__(self, F):
+        self.F = F
+
+        if isinstance(F, _ListFunction):
+            self.call = self._call_list
+        else:
+            self.call = self._call
+
+    @staticmethod
+    def handle(fout):
+        if fout.shape[1] == 1:
+            return fout.flatten()
+        else:
+            return fout
+
+    def _call_list(self, *Q):
+        return [self.handle(fout.toarray()) for fout in self.F(*Q)]
+
+    def _call(self, *q):
+        return self.handle(self.F(*q).toarray())
+
+    def __call__(self, *q):
+        assert not any(
+            isinstance(x, cs.SX) for x in q
+        ), "numpy_output=False was specified, you can not pass symbolic variables"
+        return self.call(*q)
+
+
+## Function returned by the RobotModel *_function methods: a CasADi function, a
+## _ListFunction for n > 1 with matrix outputs, or a _NumpyOutputFunction when
+## numpy_output is true.
+ModelFunction = Union[cs.Function, _ListFunction, _NumpyOutputFunction]
+
+
 class Model:
     """! The Model base class.
     Defines the base class utilized by all models.
@@ -79,7 +156,7 @@ class Model:
         dim: int,
         time_derivs: Union[None, List[int]],
         symbol: str,
-        dlim: Union[None, Dict[int, Tuple[List[float]]]],
+        dlim: Union[None, Dict[int, Tuple[ArrayType, ArrayType]]],
         T: Union[None, int],
     ):
         """! The Model base class initializer.
@@ -133,7 +210,7 @@ class Model:
         ), f"Given time derivative time_deriv={time_deriv} is not recognized, only allowed {self.time_derivs}"
         return self.name + "/" + "d" * time_deriv + self.symbol
 
-    def get_limits(self, time_deriv: int) -> Tuple[ArrayType]:
+    def get_limits(self, time_deriv: int) -> Tuple[ArrayType, ArrayType]:
         """! Return the model limits.
 
         @param time_deriv The time-deriviative required (i.e. position is 0, velocity is 1, etc.)
@@ -148,7 +225,7 @@ class Model:
         ), f"Limit for time derivative time_deriv={time_deriv} has not been given"
         return self.dlim[time_deriv]
 
-    def in_limit(self, x: ArrayType, time_deriv: int) -> cs.DM:
+    def in_limit(self, x: ArrayType, time_deriv: int) -> CasADiArrayType:
         """! Check if array is within model limits.
 
         @param x The array containing values to be checked.
@@ -156,7 +233,7 @@ class Model:
         @return Returns DM(1) if the array x is within the model limits, DM(0) otherwise.
         """
         lo, up = self.get_limits(time_deriv)
-        return cs.logic_all(cs.logic_and(lo <= x, x <= up))
+        return cs.logic_all(cs.logic_and(cs.le(lo, x), cs.le(x, up)))
 
 
 class TaskModel(Model):
@@ -168,7 +245,7 @@ class TaskModel(Model):
         dim: int,
         time_derivs: Union[None, List[int]] = None,
         symbol: str = "y",
-        dlim: Union[None, Dict[int, Tuple[List[float]]]] = None,
+        dlim: Union[None, Dict[int, Tuple[ArrayType, ArrayType]]] = None,
         T: Union[None, int] = None,
         is_discrete: bool = False,
     ):
@@ -299,33 +376,33 @@ class RobotModel(Model):
 
                 xml = xacro.process_file(xacro_filename)
                 str_io = StringIO()
-                xml.writexml(str_io)
+                xml.writexml(str_io)  # pyright: ignore[reportAttributeAccessIssue]
                 urdf_string = str_io.getvalue()
 
         # Load URDF
 
-        ## URDF instance.
-        self.urdf = None
+        urdf = None
 
         ## Filename for URDF file.
-        self.urdf_filename = None
+        self.urdf_filename = urdf_filename
 
         ## URDF string.
         self.urdf_string = None
         if urdf_filename is not None:
-            self.urdf_filename = urdf_filename
             with open(urdf_filename) as f:  # URDF.from_xml_file leaves the file open
-                self.urdf = URDF.from_xml_string(f.read())
+                urdf = URDF.from_xml_string(f.read())
         if urdf_string is not None:
-            self.urdf = URDF.from_xml_string(urdf_string)
+            urdf = URDF.from_xml_string(urdf_string)
         assert (
-            self.urdf is not None
+            urdf is not None
         ), "You need to supply a urdf, either through filename or as a string"
-        self.urdf = _expand_planar(self.urdf)
+
+        ## URDF instance.
+        self.urdf: URDF = _expand_planar(urdf)
 
         # Setup joint limits, joint position/velocity limits
 
-        dlim = {
+        dlim: Dict[int, Tuple[ArrayType, ArrayType]] = {
             0: (self.lower_actuated_joint_limits, self.upper_actuated_joint_limits),
             1: (
                 -self.velocity_actuated_joint_limits,
@@ -346,6 +423,7 @@ class RobotModel(Model):
         # If user did not supply name for the model then use the one in the URDF
         if name is None:
             name = self.urdf.name
+            assert name is not None, "the URDF has no robot name, give name="
 
         super().__init__(name, self.ndof, time_derivs, "q", dlim, T)
 
@@ -467,7 +545,7 @@ class RobotModel(Model):
         base_link: str,
         xyz: Union[None, List[float]] = None,
         rpy: Union[None, List[float]] = None,
-        joint_name: str = None,
+        joint_name: Optional[str] = None,
     ) -> None:
         """! Add new base frame, note this changes the root link.
 
@@ -507,7 +585,7 @@ class RobotModel(Model):
         """
         return self.urdf.get_root()
 
-    def get_link_visual_origin(self, link: Link) -> Tuple[cs.DM]:
+    def get_link_visual_origin(self, link: Link) -> Tuple[cs.DM, cs.DM]:
         """! Get the link position and orientation for the link visual.
 
         @param link The link of interest.
@@ -520,7 +598,7 @@ class RobotModel(Model):
                 xyz, rpy = cs.DM(origin.xyz), cs.DM(origin.rpy)
         return xyz, rpy
 
-    def get_joint_origin(self, joint: Joint) -> Tuple[cs.DM]:
+    def get_joint_origin(self, joint: Joint) -> Tuple[cs.DM, cs.DM]:
         """! Get the origin for the joint.
 
         @param The joint of interest.
@@ -531,7 +609,7 @@ class RobotModel(Model):
             xyz, rpy = cs.DM(joint.origin.xyz), cs.DM(joint.origin.rpy)
         return xyz, rpy
 
-    def get_joint_axis(self, joint: Joint) -> cs.DM:
+    def get_joint_axis(self, joint: Joint) -> CasADiArrayType:
         """! Get the axis of a joint.
 
         @param The joint of interest.
@@ -550,9 +628,9 @@ class RobotModel(Model):
     def get_random_joint_positions(
         self,
         n: int = 1,
-        xlim: Union[None, Tuple[ArrayType]] = None,
-        ylim: Union[None, Tuple[ArrayType]] = None,
-        zlim: Union[None, Tuple[ArrayType]] = None,
+        xlim: Union[None, Tuple[float, float]] = None,
+        ylim: Union[None, Tuple[float, float]] = None,
+        zlim: Union[None, Tuple[float, float]] = None,
         base_link: Union[None, str] = None,
     ) -> cs.DM:
         """! Random joint positions within actuator limits and optionally within a box for a given base link.
@@ -593,7 +671,7 @@ class RobotModel(Model):
 
         def in_box(q):
             for p in pos:
-                pp = p(q).toarray().flatten()
+                pp = np.asarray(p(q)).flatten()
                 if any(not (lim[0] <= pp[i] <= lim[1]) for i, lim in box):
                     return False
             return True
@@ -609,7 +687,7 @@ class RobotModel(Model):
 
         return cs.horzcat(*[randq() for _ in range(n)])
 
-    def get_random_pose_in_global_link(self, link_name: str) -> cs.DM:
+    def get_random_pose_in_global_link(self, link_name: str) -> CasADiArrayType:
         """Random end-effector pose within robot limits.
 
         @param link_name Name of the end-effector link.
@@ -625,15 +703,15 @@ class RobotModel(Model):
         method: Callable,
         n: int = 1,
         base_link: Union[None, str] = None,
-        axis: Union[None, cs.DM] = None,
+        axis: Union[None, str, CasADiArrayType] = None,
         numpy_output=False,
         dq: bool = False,
-    ):
+    ) -> ModelFunction:
         """! Automate function generation. This is an internal function for the RobotModel class and <b>SHOULD NOT</b> be used."""
         states = [cs.SX.sym("q", self.ndof)]
         if dq:
             states.append(cs.SX.sym("dq", self.ndof))
-        args = [link] + states
+        args: list = [link, *states]
         if axis is not None:
             args.append(axis)
         kwargs = {}
@@ -642,80 +720,14 @@ class RobotModel(Model):
         out = method(*args, **kwargs)
         F = cs.Function(label, states, [out])
 
-        class ListFunction:
-            def __init__(self, F, n):
-                self.F = F
-                self.n = n
-
-            @arrayify_args
-            def __call__(self, *Q):
-                for X in Q:
-                    assert (
-                        X.shape[1] == self.n
-                    ), f"expected input with {self.n} columns, got {X.shape[0]}-by-{X.shape[1]}"
-                return [self.F(*x) for x in zip(*map(cs.horzsplit, Q))]
-
-            def size_in(self, i):
-                return self.F.size_in(i)
-
-            def size_out(self, i):
-                return self.F.size_out(i)
-
-            def size1_in(self, i):
-                return self.F.size1_in(i)
-
-            def size1_out(self, i):
-                return self.F.size1_out(i)
-
-            def size2_in(self, i):
-                return self.F.size2_in(i)
-
-            def size2_out(self, i):
-                return self.F.size2_out(i)
-
-            def numel_in(self):
-                return self.F.numel_in()
-
-            def numel_out(self):
-                return self.F.numel_out()
-
         if n > 1 and out.shape[1] == 1:
             F = F.map(n)
 
         elif n > 1 and out.shape[1] > 1:
-            F = ListFunction(F, n)
+            F = _ListFunction(F, n)
 
         if numpy_output:
-
-            class NumpyOutputFunction:
-                def __init__(self, F):
-                    self.F = F
-
-                    if isinstance(F, ListFunction):
-                        self.call = self._call_list
-                    else:
-                        self.call = self._call
-
-                @staticmethod
-                def handle(fout):
-                    if fout.shape[1] == 1:
-                        return fout.flatten()
-                    else:
-                        return fout
-
-                def _call_list(self, *Q):
-                    return [self.handle(fout.toarray()) for fout in self.F(*Q)]
-
-                def _call(self, *q):
-                    return self.handle(self.F(*q).toarray())
-
-                def __call__(self, *q):
-                    assert not any(
-                        isinstance(x, cs.SX) for x in q
-                    ), "numpy_output=False was specified, you can not pass symbolic variables"
-                    return self.call(*q)
-
-            F = NumpyOutputFunction(F)
+            F = _NumpyOutputFunction(F)
 
         return F
 
@@ -733,7 +745,9 @@ class RobotModel(Model):
 
         return self._chain(link, q)[0]
 
-    def _chain(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType, List[Tuple]]:
+    def _chain(
+        self, link: str, q: CasADiArrayType
+    ) -> Tuple[CasADiArrayType, List[Tuple]]:
         """! Walk the chain of joints from the root to a link once.
 
         @param link Name of the link.
@@ -772,7 +786,7 @@ class RobotModel(Model):
 
     def get_global_link_transform_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function which computes the link transform in the global frame.
 
         @param link Name of the end-effector link.
@@ -806,7 +820,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> CasADiArrayType:
+    ) -> ModelFunction:
         """! Get the function that computes the transform in a given base frame.
 
         @param link Name of the end-effector link.
@@ -839,7 +853,7 @@ class RobotModel(Model):
 
     def get_global_link_position_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the global position of a given link.
 
         @param link Name of the end-effector link.
@@ -870,7 +884,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the position of a link in a given base frame.
 
         @param link Name of the end-effector link.
@@ -903,7 +917,7 @@ class RobotModel(Model):
 
     def get_global_link_rotation_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes a rotation matrix in the global link.
 
         @param link Name of the end-effector link.
@@ -935,7 +949,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the rotation matrix for a link in a given base frame.
 
         @param link Name of the end-effector link.
@@ -998,7 +1012,7 @@ class RobotModel(Model):
 
     def get_global_link_quaternion_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes a quaternion in the global frame.
 
         @param link Name of the end-effector link.
@@ -1036,7 +1050,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes a quaternion defined in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1089,7 +1103,7 @@ class RobotModel(Model):
 
     def get_link_rpy_function(
         self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the Roll-Pitch-Yaw angles defined in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1121,11 +1135,15 @@ class RobotModel(Model):
 
         return self._global_jacobian(link, q)[1]
 
-    def _global_jacobian(self, link: str, q: ArrayType) -> Tuple[CasADiArrayType]:
+    def _global_jacobian(
+        self, link: str, q: CasADiArrayType
+    ) -> Tuple[CasADiArrayType, CasADiArrayType, List[int]]:
         """! The global link transform, geometric Jacobian, and the indices in q of the joints from the root to the link, from one walk along the chain."""
         T, joints = self._chain(link, q)
         e = T[:3, 3]
-        columns = [cs.DM.zeros(6)] * self.ndof  # zero for joints outside the chain
+        columns: List[CasADiArrayType] = [
+            cs.DM.zeros(6)
+        ] * self.ndof  # zero for joints outside the chain
         for joint_type, index, z, p in joints:
             if joint_type == "prismatic":
                 columns[index] = cs.vertcat(z, cs.DM.zeros(3))
@@ -1134,7 +1152,9 @@ class RobotModel(Model):
         return T, cs.horzcat(*columns), [index for _, index, _, _ in joints]
 
     @staticmethod
-    def _global_jacobian_dot(J: CasADiArrayType, chain: List[int], dq: ArrayType):
+    def _global_jacobian_dot(
+        J: CasADiArrayType, chain: List[int], dq: CasADiArrayType
+    ) -> CasADiArrayType:
         """! Time derivative of a global geometric Jacobian J for the joint velocity dq.
 
         Column i is [w x Jv_i + Jw_i x v; w x Jw_i], with w the angular velocity of the
@@ -1147,7 +1167,7 @@ class RobotModel(Model):
         @param dq Joint velocity array.
         @return Time derivative of J.
         """
-        columns = [cs.DM.zeros(6)] * J.shape[1]
+        columns: List[CasADiArrayType] = [cs.DM.zeros(6)] * J.shape[1]
         w, v = cs.DM.zeros(3), J[:3, :] @ dq
         for i in chain:
             Jv, Jw = J[:3, i], J[3:, i]
@@ -1160,7 +1180,7 @@ class RobotModel(Model):
         link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the geometric jacobian in the global frame.
 
         @param link Name of the end-effector link.
@@ -1201,7 +1221,7 @@ class RobotModel(Model):
         link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the analytical jacobian in the global frame.
 
         @param link Name of the end-effector link.
@@ -1217,7 +1237,7 @@ class RobotModel(Model):
             numpy_output=numpy_output,
         )
 
-    def _link_jacobian(self, link: str, q: ArrayType, base_link: str):
+    def _link_jacobian(self, link: str, q: CasADiArrayType, base_link: str):
         """! Rotation and geometric Jacobian of a link relative to a base link."""
         TL, JL, _ = self._global_jacobian(link, q)
         TB, JB, _ = self._global_jacobian(base_link, q)
@@ -1261,7 +1281,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """Get the function that computes the geometric jacobian in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1306,7 +1326,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the analytical jacobian in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1343,7 +1363,7 @@ class RobotModel(Model):
         link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the linear part of the geometric jacobian in the global frame.
 
         @param link Name of the end-effector link.
@@ -1376,7 +1396,7 @@ class RobotModel(Model):
 
     def get_link_linear_jacobian_function(
         self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the linear part of the geometric jacobian in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1414,7 +1434,7 @@ class RobotModel(Model):
         link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the angular part of the geometric jacobian in the global frame.
 
         @param link Name of the end-effector link.
@@ -1453,7 +1473,7 @@ class RobotModel(Model):
         link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the angular part of the analytical jacobian in the global frame.
 
         @param link Name of the end-effector link.
@@ -1490,7 +1510,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the angular part of the geometric jacobian in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1533,7 +1553,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the angular part of the analytical jacobian in a given base frame.
 
         @param link Name of the end-effector link.
@@ -1574,7 +1594,7 @@ class RobotModel(Model):
 
     def get_global_link_log_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the logarithm map of the link orientation in the global frame (without a target).
 
         @param link Name of the end-effector link.
@@ -1609,7 +1629,7 @@ class RobotModel(Model):
 
     def get_global_link_log_jacobian_function(
         self, link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the Jacobian of the logarithm map of the link orientation in the global frame (without a target).
 
         @param link Name of the end-effector link.
@@ -1653,7 +1673,7 @@ class RobotModel(Model):
 
     def get_link_log_function(
         self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the logarithm map of the link orientation relative to a base link (without a target).
 
         @param link Name of the end-effector link.
@@ -1697,7 +1717,7 @@ class RobotModel(Model):
 
     def get_link_log_jacobian_function(
         self, link: str, base_link: str, n: int = 1, numpy_output: bool = False
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the Jacobian of the logarithm map of the link orientation relative to a base link (without a target).
 
         @param link Name of the end-effector link.
@@ -1755,7 +1775,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes a Jacobian in the global frame (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -1794,7 +1814,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes a Jacobian relative to a base link (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -1812,10 +1832,10 @@ class RobotModel(Model):
     def _jacobian_dot(
         self,
         link: str,
-        q: ArrayType,
+        q: CasADiArrayType,
         base_link: Optional[str],
         kind: str,
-        R_target: Optional[ArrayType],
+        R_target: Optional[CasADiArrayType],
         times_dq: bool,
     ) -> Callable:
         """! Time derivative of a Jacobian, as a function of the joint velocity dq.
@@ -1839,43 +1859,61 @@ class RobotModel(Model):
         # depend only on q
         TL, JL, chain_L = self._global_jacobian(link, q)
         R, J = TL[:3, :3], JL
-        if base_link is not None:
+        if base_link is None:
+
+            def link_jacobian_dot(dq, P):
+                return P(self._global_jacobian_dot(JL, chain_L, dq))
+
+        else:
             TB, JB, chain_B = self._global_jacobian(base_link, q)
             RB, r = TB[:3, :3].T, TL[:3, 3] - TB[:3, 3]
             A = JL[:3, :] - JB[:3, :] + skew(r) @ JB[3:, :]
             W = JL[3:, :] - JB[3:, :]
             R, J = RB @ R, cs.vertcat(RB @ A, RB @ W)
-        if kind.endswith("analytical"):  # Ja = E Jw, with d(rpy)/dt = E w
-            rpy = r2rpy(R)
-            E, dE_drpy = rpy_rate_matrix(rpy), vec_jacobian(rpy_rate_matrix, rpy)
-        elif kind == "log":  # J_log = jlog3(e) R^T Jw, with de/dt = J_log dq
-            e = log3(R if R_target is None else R_target.T @ R)
-            M, dM_de, RJw = jlog3(e) @ R.T, vec_jacobian(jlog3, e), R.T @ J[3:, :]
 
-        def jacobian_dot(dq):
-            P = (lambda X: X @ dq) if times_dq else (lambda X: X)
-            w = J[3:, :] @ dq  # angular velocity of the link (in the base frame)
-            dJ = P(self._global_jacobian_dot(JL, chain_L, dq))
-            if base_link is not None:  # product rule, d(R_B^T)/dt = -R_B^T skew(w_B)
+            def link_jacobian_dot(dq, P):
+                # Product rule, d(R_B^T)/dt = -R_B^T skew(w_B)
+                dJ = P(self._global_jacobian_dot(JL, chain_L, dq))
                 dJB = P(self._global_jacobian_dot(JB, chain_B, dq))
                 wB, dr = JB[3:, :] @ dq, (JL[:3, :] - JB[:3, :]) @ dq
                 dA = dJ[:3, :] - dJB[:3, :] + skew(dr) @ P(JB[3:, :])
                 dA += skew(r) @ dJB[3:, :] - skew(wB) @ P(A)
                 dW = dJ[3:, :] - dJB[3:, :] - skew(wB) @ P(W)
-                dJ = cs.vertcat(RB @ dA, RB @ dW)
+                return cs.vertcat(RB @ dA, RB @ dW)
 
-            if kind == "geometric":
-                return dJ
-            if kind == "linear":
-                return dJ[:3, :]
-            if kind == "angular_geometric":
-                return dJ[3:, :]
-            if kind == "log":
-                dRJw = dJ[3:, :] - skew(w) @ P(J[3:, :])  # R d(R^T Jw)/dt
+        Jw = J[3:, :]
+        if kind.endswith("analytical"):  # Ja = E Jw, with d(rpy)/dt = E w
+            rpy = r2rpy(R)
+            E, dE_drpy = rpy_rate_matrix(rpy), vec_jacobian(rpy_rate_matrix, rpy)
+
+            def kind_dot(dJ, w, P):
+                dE = cs.reshape(dE_drpy @ (E @ w), 3, 3)
+                dJa = dE @ P(Jw) + E @ dJ[3:, :]
+                if kind == "angular_analytical":
+                    return dJa
+                return cs.vertcat(dJ[:3, :], dJa)
+
+        elif kind == "log":  # J_log = jlog3(e) R^T Jw, with de/dt = J_log dq
+            e = log3(R if R_target is None else R_target.T @ R)
+            M, dM_de, RJw = jlog3(e) @ R.T, vec_jacobian(jlog3, e), R.T @ Jw
+
+            def kind_dot(dJ, w, P):
+                dRJw = dJ[3:, :] - skew(w) @ P(Jw)  # R d(R^T Jw)/dt
                 return cs.reshape(dM_de @ (M @ w), 3, 3) @ P(RJw) + M @ dRJw
-            dE = cs.reshape(dE_drpy @ (E @ w), 3, 3)
-            dJa = dE @ P(J[3:, :]) + E @ dJ[3:, :]
-            return dJa if kind == "angular_analytical" else cs.vertcat(dJ[:3, :], dJa)
+
+        else:
+
+            def kind_dot(dJ, w, P):
+                if kind == "linear":
+                    return dJ[:3, :]
+                if kind == "angular_geometric":
+                    return dJ[3:, :]
+                return dJ  # geometric
+
+        def jacobian_dot(dq):
+            P = (lambda X: X @ dq) if times_dq else (lambda X: X)
+            w = Jw @ dq  # angular velocity of the link (in the base frame)
+            return kind_dot(link_jacobian_dot(dq, P), w, P)
 
         return jacobian_dot
 
@@ -1916,7 +1954,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the time derivative of a Jacobian in the global frame (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -1960,7 +1998,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes dJ/dt dq for a Jacobian in the global frame (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -2005,7 +2043,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes dJ/dq for a Jacobian in the global frame (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -2049,7 +2087,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes the time derivative of a Jacobian relative to a base link (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -2102,7 +2140,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes dJ/dt dq for a Jacobian relative to a base link (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -2153,7 +2191,7 @@ class RobotModel(Model):
         kind: str = "geometric",
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get the function that computes dJ/dq for a Jacobian relative to a base link (without a target for the "log" kind).
 
         @param link Name of the end-effector link.
@@ -2214,7 +2252,7 @@ class RobotModel(Model):
         base_link: str,
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get function for computing the link axis.
 
         @param link Name of the end-effector link.
@@ -2253,7 +2291,7 @@ class RobotModel(Model):
         axis: Union[str, CasADiArrayType],
         n: int = 1,
         numpy_output: bool = False,
-    ) -> cs.Function:
+    ) -> ModelFunction:
         """! Get function for computing the link axis in the global frame.
 
         @param link Name of the end-effector link.

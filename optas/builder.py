@@ -5,7 +5,7 @@ from .sx_container import SXContainer
 from .spatialmath import arrayify_args, ArrayType, CasADiArrayType
 from .optimization import Optimization
 from .models import Model, TaskModel, RobotModel
-from typing import List, Union
+from typing import List, Optional, Union
 
 
 class OptimizationBuilder:
@@ -44,7 +44,7 @@ class OptimizationBuilder:
         self.T = T
 
         ## List of models.
-        self._models = robots + tasks
+        self._models: List[Model] = [*robots, *tasks]
 
         ## When true, the time derivatives align for each time step.
         self.derivs_align = derivs_align
@@ -404,7 +404,11 @@ class OptimizationBuilder:
         self.add_bound_inequality_constraint(n, lo, x, up)
 
     def fix_configuration(
-        self, name: str, config: CasADiArrayType = None, time_deriv: int = 0, t: int = 0
+        self,
+        name: str,
+        config: Optional[CasADiArrayType] = None,
+        time_deriv: int = 0,
+        t: int = 0,
     ) -> None:
         """! Fix configuration.
 
