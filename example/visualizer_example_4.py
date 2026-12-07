@@ -16,8 +16,8 @@ else:  # lwr (default)
 
 n = 20
 Q = optas.np.zeros((robot_model.ndof, n))
-qS = robot_model.get_random_joint_positions().toarray().flatten()
-qG = robot_model.get_random_joint_positions().toarray().flatten()
+qS = robot_model.get_random_joint_positions().full().flatten()
+qG = robot_model.get_random_joint_positions().full().flatten()
 for i in range(n):
     alpha = float(i) / float(n - 1)
     Q[:, i] = (1 - alpha) * qS + alpha * qG

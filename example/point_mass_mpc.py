@@ -306,16 +306,12 @@ class Animate:
 
         goal = []
         for i in range(self.controller.T):
-            ti = t + self.controller.dt * i
-            try:
-                g = self.plan_y(ti).flatten()
-                goal.append(g.tolist())
-            except ValueError:
-                goal.append(g.tolist())  # i.e. previous goal
+            ti = min(t + self.controller.dt * i, self.planner.duration)
+            goal.append(self.plan_y(ti).flatten().tolist())  # plan end after it
 
         goal = optas.np.array(goal).T
 
-        self.curr, self.dcurr, plan_y, plan_dy = self.controller.next_state(
+        self.curr, self.dcurr, plan_y, _ = self.controller.next_state(
             self.curr, self.dcurr, goal, obs
         )
 

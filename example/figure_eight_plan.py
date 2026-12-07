@@ -30,7 +30,7 @@ class Planner:
         self.T = 50  # no. time steps in trajectory
         self.Tmax = 10.0  # trajectory of 5 secs
         t = optas.linspace(0, self.Tmax, self.T)
-        self.dt = float((t[1] - t[0]).toarray()[0, 0])  # time step
+        self.dt = self.Tmax / (self.T - 1)  # time step
 
         # Setup robot
         robot_model_input = {}

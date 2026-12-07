@@ -16,8 +16,7 @@ class DualKukaPlanner:
         T = 50
         Tmax = 10.0
         link_ee = "end_effector_ball"
-        t = optas.linspace(0, Tmax, T)
-        dt = float((t[1] - t[0]).toarray()[0, 0])
+        dt = Tmax / (T - 1)
 
         # Setup robot models
         kukal = self._setup_kuka_model("kukal", kukal_base_position)

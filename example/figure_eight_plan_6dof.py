@@ -21,7 +21,7 @@ class Planner:
         link_ee = "end_effector_ball"  # end-effector link name
         self.Tmax = 10.0  # trajectory of 5 secs
         t = optas.linspace(0, self.Tmax, self.T)
-        self.dt = float((t[1] - t[0]).toarray()[0, 0])  # time step
+        self.dt = self.Tmax / (self.T - 1)  # time step
 
         # Setup robot
         urdf_filename = os.path.join(cwd, "robots", "kuka_lwr", "kuka_lwr.urdf")
