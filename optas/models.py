@@ -1002,7 +1002,7 @@ class RobotModel(Model):
         # Iterate over joints in chain
         for joint_name in self.urdf.get_chain(root, link, links=False):
             joint = self.urdf.joint_map[joint_name]
-            xyz, rpy = self.get_joint_origin(joint)
+            _, rpy = self.get_joint_origin(joint)
 
             if joint.type == "fixed":
                 quat = Quaternion.fromrpy(rpy) * quat
@@ -1916,7 +1916,7 @@ class RobotModel(Model):
 
         else:
 
-            def kind_dot(dJ, w, P):
+            def kind_dot(dJ, w, P):  # same arguments as the other kinds
                 if kind == "linear":
                     return dJ[:3, :]
                 if kind == "angular_geometric":

@@ -1,9 +1,10 @@
 import casadi as cs
 from casadi import *  # pyright: ignore[reportWildcardImportFromLibrary]
 from .spatialmath import *
-from .models import RobotModel, TaskModel
-from .builder import OptimizationBuilder
-from .solver import CasADiSolver
+from .models import RobotModel as RobotModel
+from .models import TaskModel as TaskModel
+from .builder import OptimizationBuilder as OptimizationBuilder
+from .solver import CasADiSolver as CasADiSolver
 
 
 def __getattr__(name):
