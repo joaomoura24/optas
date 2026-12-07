@@ -39,3 +39,6 @@ Source = "https://github.com/joaomoura24/optas"
 
 [tool.setuptools]
 packages = ["optas"]
+
+[tool.basedpyright]
+typeCheckingMode = "standard"
