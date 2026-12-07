@@ -5,12 +5,12 @@ import inspect
 import casadi as cs
 import numpy as np
 from casadi import sin, cos, vec
-from typing import List, Tuple, Union, Callable, Sequence, TypeVar
+from typing import Union, Callable, Sequence, TypeVar
 
 _R = TypeVar("_R")
 
 ## Accepted array types.
-ArrayType = Union[cs.DM, cs.SX, List[float], Tuple[float, ...], np.ndarray, float, int]
+ArrayType = Union[cs.DM, cs.SX, Sequence[float], np.ndarray, float, int]
 
 ## CasADi array types typically returned by OpTaS methods.
 CasADiArrayType = Union[cs.DM, cs.SX]

@@ -333,7 +333,7 @@ class OptimizationBuilder:
                     self.add_leq_inequality_constraint(name, bnd2, dist2)
 
     def integrate_model_states(
-        self, name: str, time_deriv: int, dt: CasADiArrayType
+        self, name: str, time_deriv: int, dt: Union[float, CasADiArrayType]
     ) -> None:
         """! Integrates the model states over time.
 

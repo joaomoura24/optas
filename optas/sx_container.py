@@ -3,7 +3,7 @@
 import collections
 import casadi as cs
 import numpy as np
-from typing import List, Dict, Tuple, Optional
+from typing import List, Dict, Mapping, Tuple, Optional
 
 from .spatialmath import ArrayType
 
@@ -111,7 +111,7 @@ class SXContainer(collections.OrderedDict):
         return out
 
     def dict2vec(
-        self, d: Dict[str, ArrayType], out: Optional[np.ndarray] = None
+        self, d: Mapping[str, ArrayType], out: Optional[np.ndarray] = None
     ) -> np.ndarray:
         """! Vectorize a dictionary {label: value} with the layout of the container.
 

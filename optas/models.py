@@ -8,7 +8,9 @@ from typing import (
     Callable,
     Dict,
     List,
+    Mapping,
     Optional,
+    Sequence,
     Tuple,
     Union,
     TypeVar,
@@ -166,7 +168,7 @@ class Model:
         dim: int,
         time_derivs: Union[None, List[int]],
         symbol: str,
-        dlim: Union[None, Dict[int, Tuple[ArrayType, ArrayType]]],
+        dlim: Union[None, Mapping[int, Sequence[ArrayType]]],
         T: Union[None, int],
     ):
         """! The Model base class initializer.
@@ -233,7 +235,8 @@ class Model:
         assert (
             time_deriv in self.dlim.keys()
         ), f"Limit for time derivative time_deriv={time_deriv} has not been given"
-        return self.dlim[time_deriv]
+        lo, up = self.dlim[time_deriv]
+        return lo, up
 
     def in_limit(self, x: ArrayType, time_deriv: int) -> CasADiArrayType:
         """! Check if array is within model limits.
@@ -255,7 +258,7 @@ class TaskModel(Model):
         dim: int,
         time_derivs: Union[None, List[int]] = None,
         symbol: str = "y",
-        dlim: Union[None, Dict[int, Tuple[ArrayType, ArrayType]]] = None,
+        dlim: Union[None, Mapping[int, Sequence[ArrayType]]] = None,
         T: Union[None, int] = None,
         is_discrete: bool = False,
     ):
@@ -412,7 +415,7 @@ class RobotModel(Model):
 
         # Setup joint limits, joint position/velocity limits
 
-        dlim: Dict[int, Tuple[ArrayType, ArrayType]] = {
+        dlim: Dict[int, Sequence[ArrayType]] = {
             0: (self.lower_actuated_joint_limits, self.upper_actuated_joint_limits),
             1: (
                 -self.velocity_actuated_joint_limits,
